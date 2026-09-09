@@ -1,0 +1,25 @@
+# ── Build artifacts ──
+bin/
+obj/
+*.user
+
+# ── FFmpeg/FFprobe (não sobem pro GitHub, vêm do winget/package) ──
+runtime/ffmpeg.exe
+runtime/ffprobe.exe
+
+# ── Executáveis (vão pro GitHub Releases via deploy, NÃO no repo) ──
+*.exe
+*.pdb
+publish/
+dist/
+releases/
+
+# ── Deploy (não sobe: é ferramenta local; o release é criado pelo deploy) ──
+deploy.bat
+deploy/
+src/KitMidia.Deploy/
+
+# ── Testes e lixo ──
+_test*
+_tmp*
+*.log
