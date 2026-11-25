@@ -149,6 +149,53 @@ public class MediaService
     public static bool IsVideo(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm" or ".flv" or ".m4v";
 
+    public static bool IsAudio(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is
+        ".mp3" or ".wav" or ".flac" or ".ogg" or ".oga" or ".m4a" or ".aac" or ".wma" or ".opus" or ".aiff";
+
+    /// <summary>Converte um áudio para outro container/códec (FFmpeg). Mesmos formatos de saída da aba Áudio.</summary>
+    public virtual Task<string> ConvertAudioAsync(string input, string targetExt,
+        IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        targetExt = targetExt.ToLowerInvariant().TrimStart('.');
+        var ext = "." + targetExt;
+        if (Path.GetExtension(input).ToLowerInvariant() == ext)
+            return Task.FromResult(input);
+        return RunFfmpegAsync(input, BuildAudioConvertArgs(input, ext), "Convertendo áudio", progress, ct);
+    }
+
+    private static string BuildAudioConvertArgs(string input, string ext)
+    {
+        var outName = Path.Combine(Path.GetDirectoryName(input)!,
+            Path.GetFileNameWithoutExtension(input) + ext);
+        string codecs = ext switch
+        {
+            ".mp3" => "-c:a libmp3lame -b:a 192k",
+            ".wav" => "-c:a pcm_s16le",
+            ".flac" => "-c:a flac",
+            ".ogg" => "-c:a libvorbis -q:a 6",
+            ".m4a" => "-c:a aac -b:a 192k",
+            ".opus" => "-c:a libopus -b:a 128k",
+            ".aac" => "-c:a aac -b:a 192k",
+            _ => throw new NotSupportedException($"Formato de áudio não suportado: {ext}"),
+        };
+        return BuildArg(input, outName, $"-vn {codecs}");
+    }
+
+    /// <summary>Recorta um trecho (stream copy — sem reencode, rápido e sem perda).
+    /// endSeconds = 0 → até o fim do arquivo.</summary>
+    public virtual Task<string> TrimMediaAsync(string input, double startSeconds, double endSeconds,
+        IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var outName = Path.Combine(Path.GetDirectoryName(input)!,
+            Path.GetFileNameWithoutExtension(input) + "_corte" + Path.GetExtension(input));
+        // -ss ANTES de -i = seek rápido; -t = duração a manter (end-start); -c copy = sem reencode.
+        var durPart = endSeconds > startSeconds ? $" -t {endSeconds - startSeconds:0.00}" : "";
+        return RunFfmpegAsync(input,
+            $"-ss {startSeconds:0.00}{durPart} -i \"{input}\" -c copy -y \"{outName}\"",
+            "Recortando", progress, ct);
+    }
+
     private async Task<string> RunFfmpegAsync(string input, string args, string label,
         IProgress<string>? progress, CancellationToken ct)
     {
@@ -190,10 +237,11 @@ public class MediaService
 
         await proc.WaitForExitAsync(ct).ConfigureAwait(false);
 
-        // Descobre o arquivo de saída (o único escaneado pelo glob do nome de entrada + '*', excluindo input).
+        // Descobre o arquivo de saída (o mais novo do glob do nome de entrada + "*" — inclui sufixos como _corte).
         var dir = Path.GetDirectoryName(input)!;
         var baseName = Path.GetFileNameWithoutExtension(input);
         var newest = Directory.EnumerateFiles(dir, baseName + ".*")
+            .Concat(Directory.EnumerateFiles(dir, baseName + "_*"))
             .Where(f => !string.Equals(f, input, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .FirstOrDefault();

@@ -1,6 +1,6 @@
 # kit midia
 
-Conversor e extrator de mídia para Windows — WPF (.NET 10) com visual escuro estilo WinUI3, cantos arredondados e interface minimalista em dois painéis (Foto e Vídeo).
+Conversor e extrator de mídia para Windows — WPF (.NET 10) com visual escuro estilo WinUI3, cantos arredondados e interface minimalista em 4 abas (**Foto**, **Áudio**, **Vídeo** e **Cortes**).
 
 ## Funcionalidades
 
@@ -8,11 +8,28 @@ Conversor e extrator de mídia para Windows — WPF (.NET 10) com visual escuro 
 - Converte entre **JPG**, **PNG** e **WEBP** (via SixLabors.ImageSharp)
 - Arraste & solte ou clique na área de upload
 
+### 🎵 Áudio
+- Converte entre **MP3**, **WAV**, **FLAC**, **OGG**, **M4A** e **OPUS** (via FFmpeg bundled)
+- Aceita entrada em MP3, WAV, FLAC, OGG, M4A, AAC, WMA, OPUS, AIFF e áudio extraído de vídeo
+- Escolher o chip de formato já inicia a conversão (mesmo fluxo da aba Foto)
+
 ### 🎬 Vídeo (via FFmpeg bundled)
 - **Extrair apenas o Áudio** → MP3 (192 kbps)
 - **Deixar Vídeo sem Áudio** (mudo)
 - **Mudar Formato do Vídeo** → MP4 / MKV / AVI / MOV / WEBM
 - Prévia do frame do vídeo gerada automaticamente ao selecionar
+
+### ✂️ Cortes
+- Recorte de **áudio** por intervalo `mm:ss` (ex.: `00:05` → `01:30`)
+- Stream copy (sem reencode — rápido e sem perda de qualidade)
+- Saída: `nome_original_corte.ext` na mesma pasta
+- Corte de vídeo no roadmap (M3)
+
+## Roadmap
+
+- [x] **M1** — abas + conversão de áudio + corte de áudio
+- [ ] **M2** — transcrição offline (Whisper.net): áudio/vídeo → TXT + SRT
+- [ ] **M3** — polimento: batch/fila, recorte de vídeo, SRT com ajuste fino, modo GPU
 
 ## Requisitos
 
@@ -24,7 +41,7 @@ Conversor e extrator de mídia para Windows — WPF (.NET 10) com visual escuro 
 
 1. Baixe o release mais recente (`kit-midia-<versao>-win-x64.zip` em **Releases**)
 2. Extraia e rode `KitMidia.exe`
-3. Arraste uma foto/vídeo e escolha a operação
+3. Vá na aba desejada, arraste o arquivo e escolha a operação
 
 ## Instalação do FFmpeg (build)
 
@@ -55,10 +72,10 @@ deploy.bat 1.0.0 --release
 ```
 Desktop/kit_midia/
 ├── App.xaml / App.xaml.cs     # tema escuro + handlers globais
-├── MainWindow.xaml / .cs      # interface de dois painéis
-├── Services/MediaService.cs   # núcleo de conversão (ImageSharp + FFmpeg)
+├── MainWindow.xaml / .cs      # interface em 4 abas (Foto/Áudio/Vídeo/Cortes)
+├── Services/MediaService.cs   # núcleo: conversão + extração + corte (ImageSharp + FFmpeg)
 ├── NativeMethods.cs           # P/Invoke para cantos arredondados (DWM)
-├── KitMidia.csproj            # projeto WPF .NET 10
+├── KitMidia.csproj            # projeto WPF .NET 10 (single-file publish)
 ├── runtime/                   # ffmpeg/ffprobe (gitignored)
 └── deploy.bat                 # publica + cria release (gitignored)
 ```

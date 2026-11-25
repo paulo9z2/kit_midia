@@ -133,6 +133,13 @@
             </Setter>
         </Style>
 
+        <!-- Aba (topo) — estado ativo pintado pelo code-behind (ShowTab) -->
+        <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource CardButton}">
+            <Setter Property="Padding" Value="18,7" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
         <Style x:Key="DropZone" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource BrushBgSurface}" />
             <Setter Property="BorderBrush" Value="{StaticResource BrushBorder}" />
@@ -148,6 +155,39 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI" />
             <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+
+        <!-- TextBox de tempo (mm:ss / hh:mm:ss) -->
+        <Style x:Key="TimeBox" TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource BrushBgCard}" />
+            <Setter Property="Foreground" Value="{StaticResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Cursor" Value="IBeam" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource BrushAccentDim}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource BrushAccent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="HintText" TargetType="TextBlock">

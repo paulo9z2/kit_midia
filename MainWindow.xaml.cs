@@ -18,8 +18,18 @@ public partial class MainWindow : Window
 
     private string? _photoPath;
     private string? _videoPath;
+    private string? _audioPath;
+    private string? _cutPath;
+    private string _cutKind = ""; // "audio" | "video"
     private MediaService.ImageFormat? _selectedFormat;
     private bool _busy;
+
+    private static readonly System.Windows.Media.Brush TabActiveBg =
+        new System.Windows.Media.SolidColorBrush(Color.FromRgb(0x00, 0xD2, 0xFF));
+    private static readonly System.Windows.Media.Brush TabInactiveBg =
+        new System.Windows.Media.SolidColorBrush(Color.FromRgb(0x1D, 0x1D, 0x26));
+    private static readonly System.Windows.Media.Brush TabActiveFg =
+        new System.Windows.Media.SolidColorBrush(Color.FromRgb(0x00, 0x12, 0x1A));
 
     // cantos arredondados do DWM (estilo WinUI3) — reaplica ao maximizar
     private HwndSource? _hwndSource;
@@ -29,6 +39,29 @@ public partial class MainWindow : Window
         InitializeComponent();
         ChipPng.IsChecked = true; // formato padrão
         _selectedFormat = MediaService.ImageFormat.Png;
+        ChipMp3.IsChecked = true; // formato de áudio padrão
+        ShowTab("foto");
+    }
+
+    private void TabButton_Click(object sender, RoutedEventArgs e)
+        => ShowTab(((Button)sender).Tag as string);
+
+    private void ShowTab(string? tab)
+    {
+        TabFoto.Visibility = tab == "foto" ? Visibility.Visible : Visibility.Collapsed;
+        TabAudio.Visibility = tab == "audio" ? Visibility.Visible : Visibility.Collapsed;
+        TabVideo.Visibility = tab == "video" ? Visibility.Visible : Visibility.Collapsed;
+        TabCortes.Visibility = tab == "cortes" ? Visibility.Visible : Visibility.Collapsed;
+        void Paint(Button b, bool on)
+        {
+            b.Background = on ? TabActiveBg : TabInactiveBg;
+            b.Foreground = on ? TabActiveFg : (System.Windows.Media.Brush)Application.Current.Resources["BrushTextPrimary"];
+            b.BorderBrush = on ? System.Windows.Media.Brushes.Transparent : (System.Windows.Media.Brush)Application.Current.Resources["BrushBorder"];
+        }
+        Paint(TabBtnFoto, tab == "foto");
+        Paint(TabBtnAudio, tab == "audio");
+        Paint(TabBtnVideo, tab == "video");
+        Paint(TabBtnCortes, tab == "cortes");
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -150,6 +183,158 @@ public partial class MainWindow : Window
                             catch { Status($"Vídeo selecionado: {Path.GetFileName(path)}"); }
                         }));
         }
+
+    // ─────────── ÁUDIO ───────────
+
+    private void AudioDrop_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_busy) return;
+        var p = PickFile("Áudios|*.mp3;*.wav;*.flac;*.ogg;*.oga;*.m4a;*.aac;*.wma;*.opus;*.aiff|Todos|*.*", "Selecionar áudio");
+        if (p is not null) SetAudio(p);
+    }
+
+    private void SetAudio(string path)
+    {
+        _audioPath = path;
+        AudioPlaceholder.Visibility = Visibility.Collapsed;
+        AudioPreview.Visibility = Visibility.Visible;
+        AudioPreviewName.Text = Path.GetFileName(path);
+        AudioDrop.ToolTip = path;
+        Status($"Áudio selecionado: {Path.GetFileName(path)} — escolha o formato de saída.");
+    }
+
+    private void AudioDrop_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        AudioDrop.Background = HoverBg;
+    }
+
+    private void AudioDrop_DragLeave(object sender, DragEventArgs e)
+        => AudioDrop.Background = SurfaceBg;
+
+    private void AudioDrop_Drop(object sender, DragEventArgs e)
+    {
+        AudioDrop.Background = SurfaceBg;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+        {
+            if (MediaService.IsAudio(files[0])) SetAudio(files[0]);
+            else Status("Arraste um arquivo de áudio válido.");
+        }
+    }
+
+    private void AudioChip_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton btn) return;
+        foreach (var chip in new[] { ChipMp3, ChipWav, ChipFlac, ChipOgg, ChipM4a, ChipOpus })
+            if (!ReferenceEquals(chip, btn) && chip.IsChecked == true) chip.IsChecked = false;
+        // Mesmo comportamento do produto da Foto: escolher o formato com áudio carregado já converte.
+        if (_audioPath is not null && !_busy)
+            _ = ConvertAudioAsync();
+    }
+
+    private async Task ConvertAudioAsync()
+    {
+        if (_busy) return;
+        if (_audioPath is null) { Status("Selecione um áudio primeiro — clique na área tracejada da aba Áudio."); return; }
+        ToggleButton? sel = null;
+        foreach (var chip in new[] { ChipMp3, ChipWav, ChipFlac, ChipOgg, ChipM4a, ChipOpus })
+            if (chip.IsChecked == true) { sel = chip; break; }
+        var ext = sel?.Tag as string ?? ".mp3";
+        if (ext == Path.GetExtension(_audioPath).ToLowerInvariant())
+        {
+            Status("O áudio já está nesse formato. Escolha outro.");
+            return;
+        }
+        await RunAsync($"Convertendo áudio para {ext.TrimStart('.')}…", async (prog, ct) =>
+        {
+            var outPath = await _media.ConvertAudioAsync(_audioPath!, ext, prog, ct);
+            ShowOutput(outPath);
+            return outPath;
+        });
+    }
+
+    // ─────────── CORTES ───────────
+
+    private void CutDrop_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_busy) return;
+        var p = PickFile("Áudios e vídeos|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.opus;*.mp4;*.mkv;*.avi;*.mov;*.webm|Todos|*.*", "Selecionar arquivo para corte");
+        if (p is not null) SetCut(p);
+    }
+
+    private void SetCut(string path)
+    {
+        _cutPath = path;
+        _cutKind = MediaService.IsVideo(path) ? "video" : "audio";
+        CutPlaceholder.Visibility = Visibility.Collapsed;
+        CutInfo.Visibility = Visibility.Visible;
+        CutInfoName.Text = Path.GetFileName(path);
+        CutDrop.ToolTip = path;
+        Status($"Corte: {Path.GetFileName(path)} ({_cutKind}). Preencha início/fim (mm:ss) e recorte.");
+    }
+
+    private void CutDrop_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        CutDrop.Background = HoverBg;
+    }
+
+    private void CutDrop_DragLeave(object sender, DragEventArgs e)
+        => CutDrop.Background = SurfaceBg;
+
+    private void CutDrop_Drop(object sender, DragEventArgs e)
+    {
+        CutDrop.Background = SurfaceBg;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+        {
+            if (MediaService.IsAudio(files[0]) || MediaService.IsVideo(files[0])) SetCut(files[0]);
+            else Status("Arraste um arquivo de áudio ou vídeo válido.");
+        }
+    }
+
+    private static bool TryParseTime(string s, out double seconds)
+    {
+        seconds = 0;
+        var parts = s.Trim().Split(':');
+        if (parts.Length is not (2 or 3)) return false;
+        double[] vals = Array.Empty<double>();
+        foreach (var p in parts)
+        {
+            if (!double.TryParse(p, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var v) || v < 0)
+                return false;
+            vals = vals.Append(v).ToArray();
+        }
+        seconds = vals.Length == 2
+            ? vals[0] * 60 + vals[1]
+            : vals[0] * 3600 + vals[1] * 60 + vals[2];
+        return true;
+    }
+
+    private async void BtnCut_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (_cutPath is null) { Status("Arraste um áudio ou vídeo na área acima primeiro."); return; }
+        if (!TryParseTime(CutStart.Text, out var start))
+        { Status("Início inválido — use mm:ss ou hh:mm:ss (ex.: 01:30)."); return; }
+        if (string.IsNullOrWhiteSpace(CutEnd.Text) || !TryParseTime(CutEnd.Text, out var end))
+        { Status("Fim inválido — use mm:ss ou hh:mm:ss (ex.: 02:45)."); return; }
+        if (end <= start)
+        { Status("O fim precisa ser depois do início."); return; }
+        if (_cutKind == "video")
+        {
+            Status("Corte de vídeo chega na M3 — por enquanto a aba Cortes atende áudio.");
+            return;
+        }
+        await RunAsync("Recortando áudio…", async (prog, ct) =>
+        {
+            var outPath = await _media.TrimMediaAsync(_cutPath!, start, end, prog, ct);
+            ShowOutput(outPath);
+            return outPath;
+        });
+    }
 
     // ─────────── drag & drop ───────────
 
@@ -310,7 +495,11 @@ public partial class MainWindow : Window
     {
         _busy = true;
         BtnAudio.IsEnabled = BtnMute.IsEnabled = BtnConvert.IsEnabled = false;
+        BtnCut.IsEnabled = false;
+        foreach (var chip in new[] { ChipJpg, ChipPng, ChipWebp, ChipMp3, ChipWav, ChipFlac, ChipOgg, ChipM4a, ChipOpus })
+            chip.IsEnabled = false;
         PhotoDrop.IsEnabled = VideoDrop.IsEnabled = false;
+        AudioDrop.IsEnabled = CutDrop.IsEnabled = false;
         Status(initial);
         try
         {
@@ -332,7 +521,11 @@ public partial class MainWindow : Window
         {
             _busy = false;
             BtnAudio.IsEnabled = BtnMute.IsEnabled = BtnConvert.IsEnabled = true;
+            BtnCut.IsEnabled = true;
+            foreach (var chip in new[] { ChipJpg, ChipPng, ChipWebp, ChipMp3, ChipWav, ChipFlac, ChipOgg, ChipM4a, ChipOpus })
+                chip.IsEnabled = true;
             PhotoDrop.IsEnabled = VideoDrop.IsEnabled = true;
+            AudioDrop.IsEnabled = CutDrop.IsEnabled = true;
         }
     }
 }

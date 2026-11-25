@@ -54,16 +54,23 @@
                 </StackPanel>
             </Grid>
 
-            <!-- ════════════ CONTEÚDO (2 COLUNAS) ════════════ -->
-            <Grid Margin="22,56,22,18">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="18" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
+            <!-- ════════════ ABAS (topo) ════════════ -->
+            <StackPanel Orientation="Horizontal" Margin="22,50,22,0" VerticalAlignment="Top">
+                <Button x:Name="TabBtnFoto" Content="🖼️  Foto" Tag="foto"
+                        Style="{StaticResource TabButton}" Click="TabButton_Click" />
+                <Button x:Name="TabBtnAudio" Content="🎵  Áudio" Tag="audio"
+                        Style="{StaticResource TabButton}" Margin="8,0,0,0" Click="TabButton_Click" />
+                <Button x:Name="TabBtnVideo" Content="🎬  Vídeo" Tag="video"
+                        Style="{StaticResource TabButton}" Margin="8,0,0,0" Click="TabButton_Click" />
+                <Button x:Name="TabBtnCortes" Content="✂️  Cortes" Tag="cortes"
+                        Style="{StaticResource TabButton}" Margin="8,0,0,0" Click="TabButton_Click" />
+            </StackPanel>
 
-                <!-- ══════ COLUNA ESQUERDA — FOTO ══════ -->
-                <Border Grid.Column="0" Background="{StaticResource BrushBgSurface}"
+            <!-- ════════════ CONTEÚDO (1 célula, 4 abas sobrepostas) ════════════ -->
+            <Grid Margin="22,100,22,48">
+
+                <!-- ══════ ABA FOTO ══════ -->
+                <Border x:Name="TabFoto" Background="{StaticResource BrushBgSurface}"
                         CornerRadius="14" BorderBrush="{StaticResource BrushBorder}" BorderThickness="1"
                         Padding="18">
                     <Grid>
@@ -143,13 +150,90 @@
                     </Grid>
                 </Border>
 
-                <!-- Gap central -->
-                <Grid Grid.Column="1" />
-
-                <!-- ══════ COLUNA DIREITA — VÍDEO ══════ -->
-                <Border Grid.Column="2" Background="{StaticResource BrushBgSurface}"
+                <!-- ══════ ABA ÁUDIO ══════ -->
+                <Border x:Name="TabAudio" Background="{StaticResource BrushBgSurface}"
                         CornerRadius="14" BorderBrush="{StaticResource BrushBorder}" BorderThickness="1"
-                        Padding="18">
+                        Padding="18" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="0,0,0,14">
+                            <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets"
+                                       Foreground="{StaticResource BrushAccent}" FontSize="18"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="Áudio" Style="{StaticResource SectionTitle}" Margin="8,0,0,0" />
+                        </StackPanel>
+
+                        <Border x:Name="AudioDrop" Grid.Row="1" Style="{StaticResource DropZone}"
+                                MouseLeftButtonUp="AudioDrop_MouseLeftButtonUp"
+                                AllowDrop="True" Drop="AudioDrop_Drop"
+                                DragOver="AudioDrop_DragOver" DragLeave="AudioDrop_DragLeave">
+                            <Grid>
+                                <StackPanel x:Name="AudioPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12">
+                                    <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets"
+                                               Foreground="{StaticResource BrushTextSecondary}"
+                                               FontSize="34" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                                    <TextBlock Text="Escolher Áudio"
+                                               Foreground="{StaticResource BrushTextPrimary}"
+                                               FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Clique ou arraste (MP3, WAV, FLAC, OGG, M4A, WMA, OPUS...)"
+                                               Foreground="{StaticResource BrushTextSecondary}"
+                                               FontSize="12" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                </StackPanel>
+                                <StackPanel x:Name="AudioPreview" Visibility="Collapsed"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets"
+                                               Foreground="{StaticResource BrushAccent}" FontSize="40"
+                                               HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                    <TextBlock x:Name="AudioPreviewName" Foreground="{StaticResource BrushTextPrimary}"
+                                               FontSize="14" HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Row="2" Background="{StaticResource BrushAccent}"
+                                CornerRadius="10" Padding="14,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Converter para:"
+                                           Foreground="#FF00121A" FontSize="13" FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
+                                           FontFamily="Segoe UI Variable, Segoe UI" />
+                                <WrapPanel Grid.Column="1" HorizontalAlignment="Right">
+                                    <ToggleButton x:Name="ChipMp3" Content="MP3" Tag=".mp3"
+                                                  Style="{StaticResource FormatChip}" Checked="AudioChip_Checked" />
+                                    <ToggleButton x:Name="ChipWav" Content="WAV" Tag=".wav"
+                                                  Style="{StaticResource FormatChip}" Margin="6,0,0,0"
+                                                  Checked="AudioChip_Checked" />
+                                    <ToggleButton x:Name="ChipFlac" Content="FLAC" Tag=".flac"
+                                                  Style="{StaticResource FormatChip}" Margin="6,0,0,0"
+                                                  Checked="AudioChip_Checked" />
+                                    <ToggleButton x:Name="ChipOgg" Content="OGG" Tag=".ogg"
+                                                  Style="{StaticResource FormatChip}" Margin="6,0,0,0"
+                                                  Checked="AudioChip_Checked" />
+                                    <ToggleButton x:Name="ChipM4a" Content="M4A" Tag=".m4a"
+                                                  Style="{StaticResource FormatChip}" Margin="6,0,0,0"
+                                                  Checked="AudioChip_Checked" />
+                                    <ToggleButton x:Name="ChipOpus" Content="OPUS" Tag=".opus"
+                                                  Style="{StaticResource FormatChip}" Margin="6,0,0,0"
+                                                  Checked="AudioChip_Checked" />
+                                </WrapPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- ══════ ABA VÍDEO ══════ -->
+                <Border x:Name="TabVideo" Background="{StaticResource BrushBgSurface}"
+                        CornerRadius="14" BorderBrush="{StaticResource BrushBorder}" BorderThickness="1"
+                        Padding="18" Visibility="Collapsed">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -264,13 +348,90 @@
                                                 </StackPanel>
                     </Grid>
                 </Border>
+
+                <!-- ══════ ABA CORTES ══════ -->
+                <Border x:Name="TabCortes" Background="{StaticResource BrushBgSurface}"
+                        CornerRadius="14" BorderBrush="{StaticResource BrushBorder}" BorderThickness="1"
+                        Padding="18" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="0,0,0,14">
+                            <TextBlock Text="&#xE8C7;" FontFamily="Segoe MDL2 Assets"
+                                       Foreground="{StaticResource BrushAccent}" FontSize="18"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="Cortes" Style="{StaticResource SectionTitle}" Margin="8,0,0,0" />
+                            <TextBlock Text="  (áudio já funciona · vídeo chega na M3)"
+                                       Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+
+                        <Border x:Name="CutDrop" Grid.Row="1" Style="{StaticResource DropZone}"
+                                MouseLeftButtonUp="CutDrop_MouseLeftButtonUp"
+                                AllowDrop="True" Drop="CutDrop_Drop"
+                                DragOver="CutDrop_DragOver" DragLeave="CutDrop_DragLeave">
+                            <Grid>
+                                <StackPanel x:Name="CutPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12">
+                                    <TextBlock Text="&#xE8C7;" FontFamily="Segoe MDL2 Assets"
+                                               Foreground="{StaticResource BrushTextSecondary}"
+                                               FontSize="34" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                                    <TextBlock Text="Cortar Áudio ou Vídeo"
+                                               Foreground="{StaticResource BrushTextPrimary}"
+                                               FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Clique ou arraste o arquivo que vai ser recortado"
+                                               Foreground="{StaticResource BrushTextSecondary}"
+                                               FontSize="12" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                </StackPanel>
+                                <StackPanel x:Name="CutInfo" Visibility="Collapsed"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE8C7;" FontFamily="Segoe MDL2 Assets"
+                                               Foreground="{StaticResource BrushAccent}" FontSize="40"
+                                               HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                    <TextBlock x:Name="CutInfoName" Foreground="{StaticResource BrushTextPrimary}"
+                                               FontSize="14" HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Início" Style="{StaticResource HintText}"
+                                       VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBox x:Name="CutStart" Grid.Column="1" Text="00:00"
+                                     Style="{StaticResource TimeBox}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Fim" Style="{StaticResource HintText}"
+                                       VerticalAlignment="Center" Margin="14,0,8,0" />
+                            <TextBox x:Name="CutEnd" Grid.Column="3"
+                                     Style="{StaticResource TimeBox}" VerticalAlignment="Center"
+                                     VerticalContentAlignment="Center" />
+                            <Button x:Name="BtnCut" Grid.Column="4" Style="{StaticResource AccentButton}"
+                                    HorizontalAlignment="Stretch" Margin="14,0,0,0" Click="BtnCut_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE8C7;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="Recortar trecho" Margin="8,0,0,0" FontSize="14"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- ════════════ BARRA DE STATUS ════════════ -->
             <Border Height="30" VerticalAlignment="Bottom" Background="{StaticResource BrushBgSurface}"
                     BorderBrush="{StaticResource BrushBorder}" BorderThickness="0,1,0,0"
                     CornerRadius="0,0,16,16" Padding="12,0">
-                <TextBlock x:Name="StatusText" Text="Pronto — selecione uma foto ou vídeo."
+                <TextBlock x:Name="StatusText" Text="Pronto — escolha uma aba: Foto, Áudio, Vídeo ou Cortes."
                            Style="{StaticResource LogText}" VerticalAlignment="Center" />
             </Border>
         </Grid>
