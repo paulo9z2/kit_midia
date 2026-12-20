@@ -94,9 +94,9 @@ export const pickImage = () => invoke<ImageInfo | null>("pick_image");
 /** Inspeciona uma imagem pelo caminho (usado no drag & drop). */
 export const inspectImage = (path: string) => invoke<ImageInfo>("inspect_image", { path });
 
-/** Converte a imagem e grava o resultado ao lado do original. */
-export const convertImage = (path: string, format: ImageFormat) =>
-  invoke<ConvertResult>("convert_image", { path, format });
+/** Converte a imagem e grava o resultado no caminho indicado (ou ao lado do original se omitido). */
+export const convertImage = (path: string, format: ImageFormat, output?: string) =>
+  invoke<ConvertResult>("convert_image", { path, format, output });
 
 /** Abre o explorador filtrado: "audio", "video" ou "cut" (áudio e vídeo). */
 export const pickMedia = (kind: "audio" | "video" | "cut") =>
@@ -109,12 +109,16 @@ export const mediaProbe = (path: string) => invoke<MediaInfo>("media_probe", { p
 export const pickFiles = (kind: "image" | "audio" | "video" | "cut") =>
   invoke<string[]>("pick_files", { kind });
 
-/** Entra na fila com um arquivo. */
-export const enqueueJob = (path: string, action: MediaAction) =>
-  invoke<Job>("enqueue_job", { request: { path, action } });
+/** Abre o diálogo "Salvar como" e devolve o caminho escolhido (ou null se cancelado). */
+export const pickSavePath = (defaultName: string, kind: "image" | "audio" | "video") =>
+  invoke<string | null>("pick_save_path", { defaultName, kind });
+
+/** Entra na fila com um arquivo. `output` é o caminho de destino (opcional). */
+export const enqueueJob = (path: string, action: MediaAction, output?: string) =>
+  invoke<Job>("enqueue_job", { request: { path, action, output } });
 
 /** Entra na fila com vários arquivos de uma vez (até 2 rodam juntos). */
-export const enqueueBatch = (requests: { path: string; action: MediaAction }[]) =>
+export const enqueueBatch = (requests: { path: string; action: MediaAction; output?: string }[]) =>
   invoke<Job[]>("enqueue_batch", { requests });
 
 /** Histórico da fila nesta sessão. */

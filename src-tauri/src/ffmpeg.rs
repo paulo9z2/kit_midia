@@ -290,7 +290,7 @@ fn unique_output_path(src: &Path, suffix: &str, ext: &str) -> PathBuf {
 }
 
 /// Monta os argumentos do FFmpeg para a ação pedida. Valida antes de rodar.
-pub fn plan(info: &MediaInfo, action: &Action) -> Result<Plan, String> {
+pub fn plan(info: &MediaInfo, action: &Action, output_override: Option<PathBuf>) -> Result<Plan, String> {
     let input = PathBuf::from(&info.path);
     let input_ext = input
         .extension()
@@ -424,7 +424,10 @@ pub fn plan(info: &MediaInfo, action: &Action) -> Result<Plan, String> {
     args.push("-i".to_string());
     args.push(info.path.clone());
     args.extend(codecs);
-    let output = unique_output_path(&input, &suffix, &ext);
+    let output = match output_override {
+        Some(p) => p,
+        None => unique_output_path(&input, &suffix, &ext),
+    };
     args.push(output.to_string_lossy().to_string());
 
     Ok(Plan {
@@ -466,6 +469,7 @@ mod tests {
             &Action::Audio {
                 target: "mp3".into(),
             },
+            None,
         )
         .unwrap();
         assert_eq!(p.action, "audio");
@@ -483,12 +487,13 @@ mod tests {
             &Action::Video {
                 target: "webm".into(),
             },
+            None,
         )
         .unwrap();
         assert!(p.args.join(" ").contains("-c:v libvpx-vp9"));
         assert_eq!(p.output.extension().unwrap(), "webm");
 
-        let c = plan(&v, &Action::Cut { start: 2.0, end: 7.0 }).unwrap();
+        let c = plan(&v, &Action::Cut { start: 2.0, end: 7.0 }, None).unwrap();
         let s = c.args.join(" ");
         assert!(s.contains("-ss 2.000 -t 5.000 -i"));
         assert!(s.contains("-c copy"));
@@ -499,24 +504,24 @@ mod tests {
     #[test]
     fn plano_de_frame() {
         let v = fake("clipe.mp4", "video", 20.0);
-        let p = plan(&v, &Action::Frame { time: 3.5 }).unwrap();
+        let p = plan(&v, &Action::Frame { time: 3.5 }, None).unwrap();
         let s = p.args.join(" ");
         assert!(s.contains("-ss 3.500 -i"));
         assert!(s.contains("-frames:v 1"));
         assert_eq!(p.output.extension().unwrap(), "jpg");
         assert!(p.output.to_string_lossy().contains("clipe_frame"));
-        assert!(plan(&v, &Action::Frame { time: 25.0 }).is_err());
+        assert!(plan(&v, &Action::Frame { time: 25.0 }, None).is_err());
         let a = fake("musica.wav", "audio", 30.0);
-        assert!(plan(&a, &Action::Frame { time: 1.0 }).is_err());
+        assert!(plan(&a, &Action::Frame { time: 1.0 }, None).is_err());
     }
 
     #[test]
     fn validacoes() {
         let a = fake("musica.wav", "audio", 30.0);
-        assert!(plan(&a, &Action::Extract).is_err());
-        assert!(plan(&a, &Action::Mute).is_err());
-        assert!(plan(&a, &Action::Cut { start: 5.0, end: 2.0 }).is_err());
-        assert!(plan(&a, &Action::Cut { start: 0.0, end: 31.0 }).is_err());
+        assert!(plan(&a, &Action::Extract, None).is_err());
+        assert!(plan(&a, &Action::Mute, None).is_err());
+        assert!(plan(&a, &Action::Cut { start: 5.0, end: 2.0 }, None).is_err());
+        assert!(plan(&a, &Action::Cut { start: 0.0, end: 31.0 }, None).is_err());
     }
 
     fn run_plan(p: &Plan) -> bool {
@@ -576,6 +581,7 @@ mod tests {
             &Action::Audio {
                 target: "flac".into(),
             },
+            None,
         )
         .unwrap();
         assert!(run_plan(&p), "conversão para FLAC falhou");
@@ -583,7 +589,7 @@ mod tests {
         assert_eq!(flac.audio_codec.as_deref(), Some("flac"));
         assert!((flac.duration - 3.0).abs() < 0.3);
 
-        let c = plan(&info, &Action::Cut { start: 1.0, end: 2.0 }).unwrap();
+        let c = plan(&info, &Action::Cut { start: 1.0, end: 2.0 }, None).unwrap();
         assert!(run_plan(&c), "corte falhou");
         let corte = probe(&c.output).unwrap();
         assert!((corte.duration - 1.0).abs() < 0.3);
@@ -617,17 +623,17 @@ mod tests {
         assert!(vinfo.preview.is_some());
         assert_eq!(vinfo.width, Some(160));
 
-        let ex = plan(&vinfo, &Action::Extract).unwrap();
+        let ex = plan(&vinfo, &Action::Extract, None).unwrap();
         assert!(run_plan(&ex), "extração de áudio falhou");
         assert_eq!(probe(&ex.output).unwrap().kind, "audio");
 
-        let mu = plan(&vinfo, &Action::Mute).unwrap();
+        let mu = plan(&vinfo, &Action::Mute, None).unwrap();
         assert!(run_plan(&mu), "remover áudio falhou");
         let m = probe(&mu.output).unwrap();
         assert!(m.audio_codec.is_none());
         assert_eq!(m.kind, "video");
 
-        let fr = plan(&vinfo, &Action::Frame { time: 1.0 }).unwrap();
+        let fr = plan(&vinfo, &Action::Frame { time: 1.0 }, None).unwrap();
         assert!(run_plan(&fr), "extração de frame falhou");
         assert!(fr.output.is_file());
         assert!(std::fs::metadata(&fr.output).unwrap().len() > 0);

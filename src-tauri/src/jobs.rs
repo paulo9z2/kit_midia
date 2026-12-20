@@ -44,6 +44,8 @@ struct Queued {
 pub struct MediaRequest {
     pub path: String,
     pub action: Action,
+    #[serde(default)]
+    pub output: Option<String>,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq)]
@@ -115,7 +117,8 @@ fn prepare(req: &MediaRequest) -> Result<(Job, PathBuf, Plan), String> {
     let ffmpeg = ffmpeg::locate("ffmpeg")
         .ok_or("FFmpeg não encontrado. Coloque ffmpeg.exe em src-tauri/bin ou no PATH.")?;
     let info = ffmpeg::probe(Path::new(&req.path))?;
-    let plan = ffmpeg::plan(&info, &req.action)?;
+    let output_override = req.output.as_deref().map(PathBuf::from);
+    let plan = ffmpeg::plan(&info, &req.action, output_override)?;
     let job = Job {
         id: next_id(),
         action: plan.action.to_string(),

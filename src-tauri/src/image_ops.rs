@@ -153,7 +153,7 @@ fn unique_output_path(src: &Path, ext: &str) -> PathBuf {
 }
 
 /// Converte `path` para `target` ("jpg", "png" ou "webp") e grava ao lado do original.
-pub fn convert(path: &Path, target: &str) -> Result<ConvertResult, String> {
+pub fn convert(path: &Path, target: &str, output: Option<&Path>) -> Result<ConvertResult, String> {
     let target = match target.to_ascii_lowercase().as_str() {
         "jpg" | "jpeg" => "jpg",
         "png" => "png",
@@ -162,7 +162,10 @@ pub fn convert(path: &Path, target: &str) -> Result<ConvertResult, String> {
     };
     let (_, img) = load(path)?;
     let (width, height) = img.dimensions();
-    let out_path = unique_output_path(path, target);
+    let out_path = match output {
+        Some(p) => p.to_path_buf(),
+        None => unique_output_path(path, target),
+    };
 
     let file = File::create(&out_path)
         .map_err(|e| format!("Não foi possível criar o arquivo de saída: {e}"))?;
@@ -241,7 +244,7 @@ mod tests {
         assert!(info.preview.starts_with("data:image/png;base64,"));
 
         for (target, label) in [("jpg", "JPG"), ("webp", "WEBP"), ("png", "PNG")] {
-            let out = convert(&src, target).unwrap();
+            let out = convert(&src, target, None).unwrap();
             assert_eq!(out.format, label);
             assert!(Path::new(&out.path).is_file());
             assert!(out.size > 0);
@@ -250,7 +253,7 @@ mod tests {
         }
 
         // O original nunca é sobrescrito: o mesmo formato gera um nome novo.
-        let again = convert(&src, "png").unwrap();
+        let again = convert(&src, "png", None).unwrap();
         assert_ne!(Path::new(&again.path), Path::new(&src));
     }
 
@@ -260,6 +263,6 @@ mod tests {
         let path = dir.join("nota.txt");
         std::fs::write(&path, b"x").unwrap();
         assert!(inspect(&path).is_err());
-        assert!(convert(&path, "jpg").is_err());
+        assert!(convert(&path, "jpg", None).is_err());
     }
 }

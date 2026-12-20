@@ -10,6 +10,7 @@ import {
   parseTime,
   pickFiles,
   pickMedia,
+  pickSavePath,
   type Job,
   type JobProgress,
   type MediaAction,
@@ -146,8 +147,47 @@ export function MediaView({
       if (!info || activeId) return;
       setError(null);
       setJob(null);
+      // Pede onde salvar antes de iniciar a conversão.
+      const stem = info.name.replace(/\.[^.]+$/, "");
+      const ext = info.name.split(".").pop()?.toLowerCase() ?? "";
+      let suggested = "";
+      let saveKind: "image" | "audio" | "video" = info.kind === "video" ? "video" : "audio";
+      switch (action.kind) {
+        case "audio":
+          suggested = `${stem}.${action.target}`;
+          saveKind = "audio";
+          break;
+        case "video":
+          suggested = `${stem}.${action.target}`;
+          saveKind = "video";
+          break;
+        case "extract":
+          suggested = `${stem}.mp3`;
+          saveKind = "audio";
+          break;
+        case "mute":
+          suggested = `${stem}_mudo.${ext || "mp4"}`;
+          saveKind = "video";
+          break;
+        case "cut":
+          suggested = `${stem}_corte.${ext}`;
+          saveKind = info.kind === "video" ? "video" : "audio";
+          break;
+        case "frame":
+          suggested = `${stem}_frame.jpg`;
+          saveKind = "image";
+          break;
+      }
+      let output: string | null = null;
       try {
-        const created = await enqueueJob(info.path, action);
+        output = await pickSavePath(suggested, saveKind);
+      } catch (e) {
+        setError(String(e));
+        return;
+      }
+      if (!output) return; // usuário cancelou
+      try {
+        const created = await enqueueJob(info.path, action, output);
         setJob(created);
         setActiveId(created.id);
       } catch (e) {

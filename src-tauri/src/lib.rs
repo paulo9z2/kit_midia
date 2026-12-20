@@ -51,8 +51,31 @@ fn inspect_image(path: String) -> Result<ImageInfo, String> {
 }
 
 #[tauri::command]
-fn convert_image(path: String, format: String) -> Result<ConvertResult, String> {
-    image_ops::convert(Path::new(&path), &format)
+fn convert_image(path: String, format: String, output: Option<String>) -> Result<ConvertResult, String> {
+    image_ops::convert(Path::new(&path), &format, output.as_deref().map(Path::new))
+}
+
+/// Abre o diálogo "Salvar como" e devolve o caminho escolhido.
+/// `None` quando o usuário cancelou.
+#[tauri::command]
+async fn pick_save_path(
+    app: tauri::AppHandle,
+    default_name: String,
+    kind: String,
+) -> Result<Option<String>, String> {
+    let mut dialog = app.dialog().file().set_title("Salvar como");
+    dialog = match kind.as_str() {
+        "image" => dialog.add_filter("Imagens", &IMAGE_EXTS),
+        "audio" => dialog.add_filter("Áudio", &AUDIO_EXTS),
+        "video" => dialog.add_filter("Vídeo", &VIDEO_EXTS),
+        _ => dialog,
+    };
+    let file = dialog.set_file_name(&default_name).blocking_save_file();
+    let Some(file) = file else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().to_string()))
 }
 
 const IMAGE_EXTS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
@@ -208,6 +231,7 @@ pub fn run() {
             pick_image,
             inspect_image,
             convert_image,
+            pick_save_path,
             pick_media,
             pick_files,
             media_probe,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   convertImage,
   formatBytes,
+  pickSavePath,
   inspectImage,
   pickImage,
   type ConvertResult,
@@ -72,11 +73,21 @@ export function FotoView({
 
   const convert = useCallback(async () => {
     if (!image || busy) return;
+    const stem = image.name.replace(/\.[^.]+$/, "");
+    const suggested = `${stem}.${target}`;
+    let output: string | null = null;
+    try {
+      output = await pickSavePath(suggested, "image");
+    } catch (e) {
+      setError(String(e));
+      return;
+    }
+    if (!output) return; // usuário cancelou
     setBusy(true);
     setError(null);
     setResult(null);
     try {
-      setResult(await convertImage(image.path, target));
+      setResult(await convertImage(image.path, target, output));
     } catch (e) {
       setError(String(e));
     } finally {
