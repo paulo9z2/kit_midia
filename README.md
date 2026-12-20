@@ -1,84 +1,130 @@
-# kit midia
+# KitMidia
 
-Conversor e extrator de mídia para Windows — WPF (.NET 10) com visual escuro estilo WinUI3, cantos arredondados e interface minimalista em 4 abas (**Foto**, **Áudio**, **Vídeo** e **Cortes**).
+Conversor e editor de mídia para Windows — **Tauri 2 + Rust + React**.
+
+A versão 0.1.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app menor, instalador NSIS, bandeja, fila de trabalhos e atualização automática.
 
 ## Funcionalidades
 
-### 🖼️ Foto
-- Converte entre **JPG**, **PNG** e **WEBP** (via SixLabors.ImageSharp)
-- Arraste & solte ou clique na área de upload
+### Foto
+- Converte entre **JPG**, **PNG** e **WEBP**
+- Prévia, dimensões e tamanho do arquivo
+- Arraste & solte, botão de escolher arquivo ou "Abrir com" no Explorador
 
-### 🎵 Áudio
-- Converte entre **MP3**, **WAV**, **FLAC**, **OGG**, **M4A** e **OPUS** (via FFmpeg bundled)
-- Aceita entrada em MP3, WAV, FLAC, OGG, M4A, AAC, WMA, OPUS, AIFF e áudio extraído de vídeo
-- Escolher o chip de formato já inicia a conversão (mesmo fluxo da aba Foto)
+### Áudio
+- Converte entre **MP3** (192 kbps), **WAV** (PCM 16 bits), **FLAC**, **OGG** (Vorbis), **M4A** (AAC 192 kbps) e **OPUS** (128 kbps)
+- Aceita MP3, WAV, FLAC, OGG, M4A, AAC, WMA e OPUS
+- **Converter em lote**: vários arquivos de uma vez vão para a aba Fila
 
-### 🎬 Vídeo (via FFmpeg bundled)
-- **Extrair apenas o Áudio** → MP3 (192 kbps)
-- **Deixar Vídeo sem Áudio** (mudo)
-- **Mudar Formato do Vídeo** → MP4 / MKV / AVI / MOV / WEBM
-- Prévia do frame do vídeo gerada automaticamente ao selecionar
+### Vídeo
+- Converte para **MP4**, **MKV**, **MOV**, **AVI** (H.264 + AAC) e **WEBM** (VP9 + Opus)
+- **Extrair áudio (MP3)**, **Remover áudio** e **Extrair frame** em um tempo escolhido
+- Prévia do quadro do vídeo
+- **Converter em lote**
 
-### ✂️ Cortes
-- Recorte de **áudio** por intervalo `mm:ss` (ex.: `00:05` → `01:30`)
-- Stream copy (sem reencode — rápido e sem perda de qualidade)
-- Saída: `nome_original_corte.ext` na mesma pasta
-- Corte de vídeo no roadmap (M3)
+### Cortes
+- Corte de **áudio** e **vídeo** por tempo (`mm:ss` ou `h:mm:ss`), com cópia direta (sem reencode)
+- **Cortar em lote**: aplica o mesmo corte em vários arquivos
+- Saída ao lado do original, com sufixo de corte no nome
 
-## Roadmap
+### Fila
+- Histórico da sessão: na fila, rodando (barra e %), feito, falhou ou cancelado
+- Até 2 trabalhos ao mesmo tempo
+- **Cancelar** em cada trabalho
 
-- [x] **M1** — abas + conversão de áudio + corte de áudio
-- [ ] **M2** — transcrição offline (Whisper.net): áudio/vídeo → TXT + SRT
-- [ ] **M3** — polimento: batch/fila, recorte de vídeo, SRT com ajuste fino, modo GPU
+### Presets
+- Salva o formato escolhido com um nome (por tipo: imagem, áudio ou vídeo) e aplica em um toque
+- Presets guardados em `presets.json` na pasta de dados do app
+
+### Bandeja e atualização
+- **Fechar a janela esconde para a bandeja**; o app só sai pelo menu **Sair**
+- Menu da bandeja: **Abrir**, **Verificar atualização**, **Sair**
+- **Atualização automática** pelo GitHub Releases: baixa o `KitMidia.exe`, confere o SHA-256, troca o arquivo e reinicia
+
+### Instalador (NSIS)
+- Instalação para todos os usuários (`perMachine`)
+- Registra **Converter com KitMidia** no menu de contexto do Explorador para JPG, PNG, WEBP, MP3, WAV, FLAC, OGG, M4A, OPUS, MP4, MKV, AVI, MOV e WEBM
+- Liga o **iniciar com o Windows** (tarefa agendada elevada); a desinstalação desfaz isso e o menu de contexto
+- WebView2 embutido (bootstrapper)
+
+## Download
+
+Baixe em **[Releases](https://github.com/paulo9z2/kit_midia/releases/latest)**:
+
+- `KitMidia_0.1.0_x64-setup.exe` — instalador (recomendado)
+- `KitMidia.exe` — executável avulso
+- Arquivos `.sha256` para conferir a integridade
 
 ## Requisitos
 
-- Windows 11 (cantos arredondados nativos) / Windows 10
-- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
-- FFmpeg/FFprobe — o app usa os bundled em `runtime/`, ou o do PATH como fallback
+- Windows 10 ou 11, 64 bits
+- WebView2 (o instalador já cuida disso)
+- **FFmpeg e FFprobe** no `PATH` ou na pasta `bin\` ao lado do `KitMidia.exe`. A barra de status mostra "FFmpeg pronto" ou "FFmpeg ausente". Para instalar:
+  ```bat
+  winget install -e --id Gyan.FFmpeg
+  ```
 
 ## Uso
 
-1. Baixe o release mais recente (`kit-midia-<versao>-win-x64.zip` em **Releases**)
-2. Extraia e rode `KitMidia.exe`
-3. Vá na aba desejada, arraste o arquivo e escolha a operação
+1. Rode o instalador ou o `KitMidia.exe`.
+2. Arraste um arquivo para a janela, clique em **Escolher arquivo** ou use **Abrir com** no Explorador.
+3. Escolha o formato ou a ação e confirme. Os arquivos de saída ficam na mesma pasta do original.
 
-## Instalação do FFmpeg (build)
+## Desenvolvimento
 
-O `runtime/ffmpeg.exe` + `runtime/ffprobe.exe` **não** estão no repositório (muito grandes). Copie-os para `runtime/` antes de rodar:
-
-```bat
-winget install -e --id Gyan.FFmpeg
-```
-
-e copie `ffmpeg.exe` + `ffprobe.exe` para `runtime/`.
-
-## Deploy
-
-O `.exe` **não** vai para o repositório — apenas para o **GitHub Releases**.
+Requisitos: Node.js, Rust (1.81+) e as ferramentas do Tauri para Windows.
 
 ```bat
-rem publica local (gera a pasta publish/)
-deploy.bat 1.0.0
-
-rem publica + cria GitHub Release
-deploy.bat 1.0.0 --release
+npm install
+npm run app:dev      rem roda em modo desenvolvimento (Vite + Tauri)
+npm run build        rem só o frontend (TypeScript + Vite)
+npm run app:build    rem gera release + instalador NSIS
+deploy.bat           rem build release + copia para dist-deploy\ com SHA-256
+deploy.bat release   rem o mesmo + publica a release no GitHub (requer gh CLI)
 ```
 
-> O `deploy.bat` e a pasta `runtime/` são ignorados pelo git (`.gitignore`). Apenas o código-fonte sobe para o GitHub; o executável é distribuído via Releases.
+Testes do backend:
+
+```bat
+cd src-tauri
+cargo test --lib
+```
 
 ## Estrutura
 
 ```
-Desktop/kit_midia/
-├── App.xaml / App.xaml.cs     # tema escuro + handlers globais
-├── MainWindow.xaml / .cs      # interface em 4 abas (Foto/Áudio/Vídeo/Cortes)
-├── Services/MediaService.cs   # núcleo: conversão + extração + corte (ImageSharp + FFmpeg)
-├── NativeMethods.cs           # P/Invoke para cantos arredondados (DWM)
-├── KitMidia.csproj            # projeto WPF .NET 10 (single-file publish)
-├── runtime/                   # ffmpeg/ffprobe (gitignored)
-└── deploy.bat                 # publica + cria release (gitignored)
+├── src/                        # Interface (React + TypeScript)
+│   ├── App.tsx                 # abas, arraste & solte, barra de status
+│   ├── FotoView.tsx            # aba Foto
+│   ├── MediaView.tsx           # abas Áudio, Vídeo e Cortes
+│   ├── FilaView.tsx            # aba Fila
+│   ├── PresetBar.tsx           # presets salvos
+│   ├── api.ts                  # tipos e chamadas ao backend (invoke/listen)
+│   └── styles.css
+├── src-tauri/                  # Backend (Rust + Tauri 2)
+│   ├── src/lib.rs              # comandos Tauri e registro do app
+│   ├── src/ffmpeg.rs           # localizar FFmpeg, probe, conversões, corte, frame
+│   ├── src/image_ops.rs        # inspecionar e converter imagens
+│   ├── src/jobs.rs             # fila de trabalhos, progresso e cancelar
+│   ├── src/presets.rs          # presets em presets.json
+│   ├── src/tray.rs             # ícone e menu da bandeja
+│   ├── src/update.rs           # auto-update via GitHub Releases
+│   ├── src/startup.rs          # iniciar com o Windows
+│   ├── windows/hooks.nsh       # ganchos do instalador NSIS
+│   ├── capabilities/           # permissões do Tauri
+│   └── icons/
+├── deploy.bat                  # build + SHA-256 + release opcional
+└── package.json
 ```
+
+## Release e atualização
+
+O auto-update lê a última release de `paulo9z2/kit_midia` e procura os arquivos `KitMidia.exe` e `KitMidia.exe.sha256`. Para publicar uma versão nova:
+
+1. Atualize `version` em `src-tauri/tauri.conf.json` e `src-tauri/Cargo.toml`.
+2. Rode `deploy.bat release` (com o GitHub CLI `gh` autenticado).
+
+O `.exe` não vai para o repositório (veja `.gitignore`); fica só na release.
 
 ## Licença
 

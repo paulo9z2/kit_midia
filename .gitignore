@@ -1,25 +1,18 @@
-# ── Build artifacts ──
-bin/
-obj/
-*.user
-
-# ── FFmpeg/FFprobe (não sobem pro GitHub, vêm do winget/package) ──
-runtime/ffmpeg.exe
-runtime/ffprobe.exe
-
-# ── Executáveis (vão pro GitHub Releases via deploy, NÃO no repo) ──
-*.exe
-*.pdb
-publish/
+# Build e dependências
+node_modules/
 dist/
-releases/
+dist-deploy/
+src-tauri/target/
+src-tauri/gen/
+*.exe
+*.dll
+*.pdb
+*.lib
 
-# ── Deploy (não sobe: é ferramenta local; o release é criado pelo deploy) ──
-deploy.bat
-deploy/
-src/KitMidia.Deploy/
+# runtime do FFmpeg (não vai para o repositório)
+src-tauri/bin/
 
-# ── Testes e lixo ──
-_test*
-_tmp*
-*.log
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
