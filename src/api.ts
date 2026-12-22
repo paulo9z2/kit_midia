@@ -77,6 +77,8 @@ export type Job = {
 
 export type JobProgress = { id: string; progress: number };
 
+export type FfmpegProgress = { received: number; total: number };
+
 export type UpdateInfo = {
   current: string;
   latest: string;
@@ -132,6 +134,12 @@ export const initialFile = () => invoke<string | null>("initial_file");
 
 /** Consulta a última release do GitHub (sem instalar). */
 export const updateCheck = () => invoke<UpdateInfo>("update_check");
+
+/** Baixa o FFmpeg/FFprobe no primeiro uso (quando não estão no PATH). */
+export const ensureFfmpeg = () => invoke<boolean>("ensure_ffmpeg");
+
+/** Mostra o arquivo de saída selecionado no Explorador. */
+export const revealOutput = (path: string) => invoke<void>("reveal_output", { path });
 
 /** Fluxo de atualização com caixas de diálogo: consulta, baixa, troca o exe e reinicia. */
 export const updateRun = () => invoke<void>("update_run");

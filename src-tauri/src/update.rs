@@ -4,6 +4,7 @@
 
 use std::io::Read;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -167,47 +168,76 @@ pub fn install(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
     Ok(())
 }
 
+/// Um diálogo de atualização por vez.
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Mostra o resultado da consulta e, se o usuário aceitar, instala a versão nova.
+fn prompt(app: &AppHandle, info: UpdateInfo) {
+    if !info.available {
+        let _ = app
+            .dialog()
+            .message(format!(
+                "Você está na versão mais recente ({}).",
+                info.current
+            ))
+            .title("Atualizações")
+            .blocking_show();
+        return;
+    }
+    let ok = app
+        .dialog()
+        .message(format!(
+            "A versão {} está disponível (você tem a {}).\n\nBaixar, trocar o exe e reiniciar o KitMidia?",
+            info.latest, info.current
+        ))
+        .title("Atualização disponível")
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show();
+    if !ok {
+        return;
+    }
+    if let Err(e) = install(app, &info) {
+        let _ = app
+            .dialog()
+            .message(e)
+            .title("Atualizações")
+            .blocking_show();
+    }
+}
+
 /// Fluxo com caixas de diálogo (usado pelo menu da bandeja e pela barra de status).
 pub fn run(app: &AppHandle) {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let info = match check() {
             Ok(i) => i,
             Err(e) => {
                 let _ = app.dialog().message(e).title("Atualizações").blocking_show();
+                BUSY.store(false, Ordering::SeqCst);
                 return;
             }
         };
-        if !info.available {
-            let _ = app
-                .dialog()
-                .message(format!(
-                    "Você está na versão mais recente ({}).",
-                    info.current
-                ))
-                .title("Atualizações")
-                .blocking_show();
+        prompt(&app, info);
+        BUSY.store(false, Ordering::SeqCst);
+    });
+}
+
+/// consulta em segundo plano ao abrir o app: só mostra algo se houver versão nova.
+pub fn startup_check(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let Ok(info) = check() else {
+            return;
+        };
+        if !info.available || BUSY.swap(true, Ordering::SeqCst) {
             return;
         }
-        let ok = app
-            .dialog()
-            .message(format!(
-                "A versão {} está disponível (você tem a {}).\n\nBaixar, trocar o exe e reiniciar o KitMidia?",
-                info.latest, info.current
-            ))
-            .title("Atualização disponível")
-            .buttons(MessageDialogButtons::OkCancel)
-            .blocking_show();
-        if !ok {
-            return;
-        }
-        if let Err(e) = install(&app, &info) {
-            let _ = app
-                .dialog()
-                .message(e)
-                .title("Atualizações")
-                .blocking_show();
-        }
+        prompt(&app, info);
+        BUSY.store(false, Ordering::SeqCst);
     });
 }
 

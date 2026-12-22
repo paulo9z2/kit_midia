@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { baseName, cancelJob, jobList, type Job, type JobProgress } from "./api";
+import { baseName, cancelJob, jobList, revealOutput, type Job, type JobProgress } from "./api";
 import { IconCheck, IconList } from "./icons";
 
 /** Aba Fila: histórico da sessão, progresso ao vivo e cancelar. */
@@ -98,6 +98,17 @@ export function FilaView() {
                     )}
                     <button className="btn quiet small" onClick={() => void cancelJob(job.id)}>
                       Cancelar
+                    </button>
+                  </div>
+                )}
+                {job.status === "done" && job.output && (
+                  <div className="q-side">
+                    <button
+                      className="btn quiet small"
+                      title={job.output}
+                      onClick={() => void revealOutput(job.output!)}
+                    >
+                      Abrir pasta
                     </button>
                   </div>
                 )}

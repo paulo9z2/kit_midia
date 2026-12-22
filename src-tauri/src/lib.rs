@@ -202,6 +202,35 @@ fn update_run(app: tauri::AppHandle) {
     update::run(&app);
 }
 
+/// Mostra o arquivo de saída no Explorador (selecionado na pasta).
+#[tauri::command]
+fn reveal_output(path: String) -> Result<(), String> {
+    let path = Path::new(&path);
+    if !path.exists() {
+        return Err("O arquivo não existe mais.".to_string());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("explorer.exe");
+        cmd.raw_arg(format!("/select,\"{}\"", path.display()));
+        cmd.spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Baixa o FFmpeg/FFprobe no primeiro uso quando eles não estão no PATH.
+#[tauri::command]
+async fn ensure_ffmpeg(app: tauri::AppHandle) -> Result<bool, String> {
+    if ffmpeg::locate("ffmpeg").is_some() && ffmpeg::locate("ffprobe").is_some() {
+        return Ok(true);
+    }
+    tauri::async_runtime::spawn_blocking(move || ffmpeg::ensure_download(&app))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(true)
+}
+
 /// Trata `--iniciar-com-windows` e `--remover-do-inicio` (ganchos do NSIS).
 /// Devolve `true` quando o processo deve sair sem iniciar o Tauri.
 pub fn run_startup_helper() -> bool {
@@ -210,11 +239,24 @@ pub fn run_startup_helper() -> bool {
 
 pub fn run() {
     tauri::Builder::default()
+        // Uma instância só: abrir o app de novo mostra a janela que já está na bandeja.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            tray::show_main(app);
+            if let Some(path) = args
+                .iter()
+                .skip(1)
+                .find(|a| !a.starts_with('-') && Path::new(a).is_file())
+            {
+                use tauri::Emitter;
+                let _ = app.emit("open-file", path.clone());
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
         .manage(Presets::load())
         .setup(|app| {
             tray::setup(app)?;
+            update::startup_check(app.handle());
             Ok(())
         })
         // Fechar a janela esconde para a bandeja; sair só pelo menu "Sair".
@@ -244,7 +286,9 @@ pub fn run() {
             preset_delete,
             initial_file,
             update_check,
-            update_run
+            update_run,
+            reveal_output,
+            ensure_ffmpeg
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o KitMidia");

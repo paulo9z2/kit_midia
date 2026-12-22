@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { appInfo, initialFile, mediaTypeOf, updateRun, type AppInfo } from "./api";
+import {
+  appInfo,
+  ensureFfmpeg,
+  initialFile,
+  mediaTypeOf,
+  updateRun,
+  type AppInfo,
+  type FfmpegProgress,
+} from "./api";
 import { FilaView } from "./FilaView";
 import { FotoView, type Incoming } from "./FotoView";
 import { MediaView } from "./MediaView";
@@ -27,6 +36,11 @@ function TabIcon({ id }: { id: Tab }) {
 export default function App() {
   const [tab, setTab] = useState<Tab>("foto");
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [ff, setFf] = useState<{ status: "loading" | "ready" | "downloading" | "missing" | "error"; pct: number }>({
+    status: "loading",
+    pct: 0,
+  });
+  const [ffError, setFfError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [incoming, setIncoming] = useState<Partial<Record<Tab, Incoming>>>({});
   const tabRef = useRef<Tab>("foto");
@@ -36,8 +50,47 @@ export default function App() {
     tabRef.current = tab;
   }, [tab]);
 
+  // Informações do app; se faltar FFmpeg, baixa no primeiro uso.
   useEffect(() => {
-    appInfo().then(setInfo).catch(() => setInfo(null));
+    let disposed = false;
+    const off = listen<FfmpegProgress>("ffmpeg-download", (e) => {
+      if (disposed) return;
+      const p = e.payload;
+      const pct = p.total > 0 ? Math.min(99, Math.round((p.received / p.total) * 100)) : 0;
+      setFf({ status: "downloading", pct });
+    });
+    appInfo()
+      .then((i) => {
+        if (disposed) return;
+        setInfo(i);
+        if (i.ffmpeg && i.ffprobe) {
+          setFf({ status: "ready", pct: 100 });
+          return;
+        }
+        setFf({ status: "downloading", pct: 0 });
+        ensureFfmpeg()
+          .then(() => appInfo())
+          .then((fresh) => {
+            if (disposed) return;
+            setInfo(fresh);
+            const ok = fresh.ffmpeg && fresh.ffprobe;
+            setFf({ status: ok ? "ready" : "missing", pct: ok ? 100 : 0 });
+          })
+          .catch((e) => {
+            if (disposed) return;
+            setFf({ status: "error", pct: 0 });
+            setFfError(String(e));
+          });
+      })
+      .catch(() => {
+        if (disposed) return;
+        setInfo(null);
+        setFf({ status: "missing", pct: 0 });
+      });
+    return () => {
+      disposed = true;
+      off.then((fn) => fn()).catch(() => undefined);
+    };
   }, []);
 
   // Escolhe a aba pelo tipo do arquivo; na aba Cortes, áudio e vídeo ficam nela.
@@ -61,6 +114,24 @@ export default function App() {
         if (path) route(path);
       })
       .catch(() => undefined);
+  }, [route]);
+
+  // Arquivo aberto quando o app já estava rodando (segunda instância repassa o argumento).
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listen<string>("open-file", (e) => {
+      if (e.payload) route(e.payload);
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, [route]);
 
   // Drag & drop da janela: o Tauri entrega os caminhos dos arquivos soltos.
@@ -150,9 +221,17 @@ export default function App() {
           <button className="linkbtn" onClick={() => void updateRun()}>
             Verificar atualização
           </button>
-          <span className="ffmpeg">
-            <span className={info?.ffmpeg ? "dot ok" : "dot"} aria-hidden="true" />
-            {info ? (info.ffmpeg ? "FFmpeg pronto" : "FFmpeg ausente") : "—"}
+          <span className="ffmpeg" title={ffError ?? undefined}>
+            <span className={ff.status === "ready" ? "dot ok" : "dot"} aria-hidden="true" />
+            {ff.status === "ready"
+              ? "FFmpeg pronto"
+              : ff.status === "downloading"
+                ? ff.pct > 0
+                  ? `Baixando FFmpeg… ${ff.pct}%`
+                  : "Baixando FFmpeg…"
+                : ff.status === "loading"
+                  ? "—"
+                  : "FFmpeg ausente"}
           </span>
         </span>
       </footer>

@@ -4,7 +4,7 @@ cd /d "%~dp0"
 
 rem KitMidia - build release + instalador NSIS + SHA-256.
 rem Uso: deploy.bat            (so gera os arquivos em dist-deploy\)
-rem      deploy.bat release    (tambem publica a release no GitHub, se o gh existir)
+rem      deploy.bat release    (tambem publica a release no GitHub pela API; usa GH_TOKEN ou a credencial do git)
 
 set "VERSION="
 for /f "usebackq delims=" %%v in (`node -p "require('./src-tauri/tauri.conf.json').version"`) do set "VERSION=%%v"
@@ -52,17 +52,16 @@ echo [4/4] Publicacao no GitHub nao pedida (use: deploy.bat release).
 goto :fim
 
 :release
-where gh >nul 2>nul
-if errorlevel 1 (
-  echo [erro] gh nao encontrado no PATH; instale o GitHub CLI para publicar.
+if not exist "tools\publish-release.mjs" (
+  echo [erro] tools\publish-release.mjs nao encontrado.
   exit /b 1
 )
-echo [4/4] Publicando a release v%VERSION%...
-set "FILES=dist-deploy\KitMidia.exe dist-deploy\KitMidia.exe.sha256"
-if defined SETUP set "FILES=%FILES% dist-deploy\KitMidia_%VERSION%_x64-setup.exe dist-deploy\KitMidia_%VERSION%_x64-setup.exe.sha256"
-gh release create "v%VERSION%" %FILES% --title "KitMidia v%VERSION%" --notes "KitMidia v%VERSION% (Tauri 2 + Rust). Instalador NSIS: KitMidia_%VERSION%_x64-setup.exe"
-if errorlevel 1 exit /b 1
-echo Release v%VERSION% publicada.
+echo [4/4] Publicando a release v%VERSION% no GitHub...
+node "tools\publish-release.mjs"
+if errorlevel 1 (
+  echo [erro] a publicacao da release falhou.
+  exit /b 1
+)
 
 :fim
 echo.

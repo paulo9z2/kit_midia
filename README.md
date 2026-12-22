@@ -2,7 +2,7 @@
 
 Conversor e editor de mídia para Windows — **Tauri 2 + Rust + React**.
 
-A versão 0.1.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app menor, instalador NSIS, bandeja, fila de trabalhos e atualização automática.
+A versão 0.2.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app menor, instalador NSIS, bandeja, fila de trabalhos e atualização automática.
 
 ## Funcionalidades
 
@@ -30,17 +30,18 @@ A versão 0.1.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app meno
 ### Fila
 - Histórico da sessão: na fila, rodando (barra e %), feito, falhou ou cancelado
 - Até 2 trabalhos ao mesmo tempo
-- **Cancelar** em cada trabalho
+- **Cancelar** em cada trabalho e **Abrir pasta** no resultado pronto
 
 ### Presets
 - Salva o formato escolhido com um nome (por tipo: imagem, áudio ou vídeo) e aplica em um toque
 - Presets guardados em `presets.json` na pasta de dados do app
 
 ### Bandeja e atualização
+- **Instância única:** abrir o app de novo com ele na bandeja mostra a janela que já está aberta (e abre o arquivo passado por argumento)
 - **Fechar a janela esconde para a bandeja**; o app só sai pelo menu **Fechar o app por completo**
 - **Duplo clique** no ícone abre a janela
 - Menu da bandeja (botão direito): **Configurações** (abre a janela), **Verificar atualização** e **Fechar o app por completo**
-- **Atualização automática** pelo GitHub Releases: baixa o `KitMidia.exe`, confere o SHA-256, troca o arquivo e reinicia
+- **Atualização automática** pelo GitHub Releases: consulta sozinha ao abrir o app, baixa o `KitMidia.exe`, confere o SHA-256, troca o arquivo e reinicia
 
 ### Instalador (NSIS)
 - Instalação para todos os usuários (`perMachine`)
@@ -52,7 +53,7 @@ A versão 0.1.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app meno
 
 Baixe em **[Releases](https://github.com/paulo9z2/kit_midia/releases/latest)**:
 
-- `KitMidia_0.1.0_x64-setup.exe` — instalador (recomendado)
+- `KitMidia_0.2.0_x64-setup.exe` — instalador (recomendado)
 - `KitMidia.exe` — executável avulso
 - Arquivos `.sha256` para conferir a integridade
 
@@ -60,10 +61,7 @@ Baixe em **[Releases](https://github.com/paulo9z2/kit_midia/releases/latest)**:
 
 - Windows 10 ou 11, 64 bits
 - WebView2 (o instalador já cuida disso)
-- **FFmpeg e FFprobe** no `PATH` ou na pasta `bin\` ao lado do `KitMidia.exe`. A barra de status mostra "FFmpeg pronto" ou "FFmpeg ausente". Para instalar:
-  ```bat
-  winget install -e --id Gyan.FFmpeg
-  ```
+- **FFmpeg e FFprobe**: se não estiverem no `PATH` nem na pasta `bin\` ao lado do `KitMidia.exe`, o app baixa o pacote oficial no **primeiro uso** e extrai os dois para `%LOCALAPPDATA%\KitMidia\bin`. A barra de status mostra o progresso e depois "FFmpeg pronto" (ou "FFmpeg ausente" se o download falhar).
 
 ## Uso
 
@@ -81,7 +79,7 @@ npm run app:dev      rem roda em modo desenvolvimento (Vite + Tauri)
 npm run build        rem só o frontend (TypeScript + Vite)
 npm run app:build    rem gera release + instalador NSIS
 deploy.bat           rem build release + copia para dist-deploy\ com SHA-256
-deploy.bat release   rem o mesmo + publica a release no GitHub (requer gh CLI)
+deploy.bat release   rem o mesmo + publica a release no GitHub pela API (token em GH_TOKEN ou credencial do git)
 ```
 
 Testes do backend:
@@ -109,12 +107,13 @@ cargo test --lib
 │   ├── src/jobs.rs             # fila de trabalhos, progresso e cancelar
 │   ├── src/presets.rs          # presets em presets.json
 │   ├── src/tray.rs             # ícone e menu da bandeja
-│   ├── src/update.rs           # auto-update via GitHub Releases
+│   ├── src/update.rs           # auto-update via GitHub Releases (consulta ao abrir)
 │   ├── src/startup.rs          # iniciar com o Windows
 │   ├── windows/hooks.nsh       # ganchos do instalador NSIS
 │   ├── capabilities/           # permissões do Tauri
 │   └── icons/
 ├── deploy.bat                  # build + SHA-256 + release opcional
+├── tools/publish-release.mjs   # publica a release pela API do GitHub
 └── package.json
 ```
 
@@ -123,7 +122,7 @@ cargo test --lib
 O auto-update lê a última release de `paulo9z2/kit_midia` e procura os arquivos `KitMidia.exe` e `KitMidia.exe.sha256`. Para publicar uma versão nova:
 
 1. Atualize `version` em `src-tauri/tauri.conf.json` e `src-tauri/Cargo.toml`.
-2. Rode `deploy.bat release` (com o GitHub CLI `gh` autenticado).
+2. Ajuste `version` também em `package.json` e rode `deploy.bat release`. O script `tools/publish-release.mjs` publica pela API do GitHub usando `GH_TOKEN`/`GITHUB_TOKEN` ou a credencial do git para github.com (não precisa de `gh`).
 
 O `.exe` não vai para o repositório (veja `.gitignore`); fica só na release.
 

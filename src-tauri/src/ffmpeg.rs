@@ -1,8 +1,11 @@
 //! FFmpeg/FFprobe: localização, leitura do arquivo (FFprobe) e montagem dos
 //! argumentos de cada operação (áudio, vídeo e cortes).
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use base64::Engine;
 use serde::Serialize;
@@ -83,11 +86,131 @@ pub fn locate(tool: &str) -> Option<PathBuf> {
             }
         }
     }
+    if let Some(dir) = data_bin_dir() {
+        let candidate = dir.join(&exe);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths)
             .map(|p| p.join(&exe))
             .find(|p| p.is_file())
     })
+}
+
+/// Pasta onde o FFmpeg baixado no primeiro uso fica guardado.
+pub fn data_bin_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("KitMidia").join("bin"))
+}
+
+const FFMPEG_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgress {
+    received: u64,
+    total: u64,
+}
+
+static DOWNLOADING: AtomicBool = AtomicBool::new(false);
+
+/// Baixa o pacote do FFmpeg e extrai `ffmpeg.exe` + `ffprobe.exe` para a pasta
+/// de dados do app. Só roda uma vez; depois `locate` acha os dois ali.
+pub fn ensure_download(app: &tauri::AppHandle) -> Result<(), String> {
+    if locate("ffmpeg").is_some() && locate("ffprobe").is_some() {
+        return Ok(());
+    }
+    if DOWNLOADING.swap(true, Ordering::SeqCst) {
+        return Err("O FFmpeg já está sendo baixado.".to_string());
+    }
+    let result = download_and_extract(app);
+    DOWNLOADING.store(false, Ordering::SeqCst);
+    result
+}
+
+fn download_and_extract(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::Emitter;
+    let dir = data_bin_dir().ok_or("Não foi possível encontrar a pasta LOCALAPPDATA.")?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Não foi possível criar {}: {e}", dir.display()))?;
+
+    let agent = ureq::AgentBuilder::new()
+        .user_agent("KitMidia")
+        .timeout_connect(Duration::from_secs(15))
+        .build();
+    let resp = agent
+        .get(FFMPEG_URL)
+        .timeout(Duration::from_secs(900))
+        .call()
+        .map_err(|e| format!("Não foi possível baixar o FFmpeg: {e}"))?;
+    let total = resp
+        .header("Content-Length")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join("kitmidia-ffmpeg.zip");
+    {
+        let mut reader = resp.into_reader();
+        let mut file = std::fs::File::create(&tmp)
+            .map_err(|e| format!("Não foi possível criar o arquivo temporário: {e}"))?;
+        let mut buf = [0u8; 64 * 1024];
+        let mut received = 0u64;
+        let mut last_emit = 0u64;
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| format!("Falha ao receber o FFmpeg: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n])
+                .map_err(|e| format!("Falha ao gravar o FFmpeg: {e}"))?;
+            received += n as u64;
+            if received - last_emit >= 512 * 1024 {
+                last_emit = received;
+                let _ = app.emit("ffmpeg-download", DownloadProgress { received, total });
+            }
+        }
+    }
+
+    let mut found = 0;
+    let extract_result: Result<(), String> = (|| {
+        let file = std::fs::File::open(&tmp)
+            .map_err(|e| format!("Não foi possível abrir o download do FFmpeg: {e}"))?;
+        let mut archive = zip::ZipArchive::new(file)
+            .map_err(|e| format!("O pacote baixado do FFmpeg veio inválido: {e}"))?;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+            let name = entry.name().to_ascii_lowercase();
+            let target = if name.ends_with("/bin/ffmpeg.exe") {
+                "ffmpeg.exe"
+            } else if name.ends_with("/bin/ffprobe.exe") {
+                "ffprobe.exe"
+            } else {
+                continue;
+            };
+            let dest = dir.join(target);
+            let mut out = std::fs::File::create(&dest)
+                .map_err(|e| format!("Não foi possível gravar {}: {e}", dest.display()))?;
+            std::io::copy(&mut entry, &mut out)
+                .map_err(|e| format!("Não foi possível extrair {target}: {e}"))?;
+            found += 1;
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    extract_result?;
+    if found < 2 || locate("ffmpeg").is_none() || locate("ffprobe").is_none() {
+        return Err("O pacote baixado não tinha ffmpeg.exe e ffprobe.exe.".to_string());
+    }
+    let _ = app.emit(
+        "ffmpeg-download",
+        DownloadProgress {
+            received: total,
+            total,
+        },
+    );
+    Ok(())
 }
 
 fn tail_text(text: &str) -> String {
