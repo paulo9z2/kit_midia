@@ -56,15 +56,24 @@ pub fn parse_progress(line: &str) -> Option<u32> {
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+fn cancelled(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::SeqCst) {
+        Err("Cancelado.".to_string())
+    } else {
+        Ok(())
+    }
+}
+
 /// Garante o programa e o modelo; baixa o que faltar no primeiro uso.
-pub fn ensure(mut progress: impl FnMut(Stage, f64)) -> Result<(), String> {
+/// `cancel` interrompe o download na hora e apaga o arquivo parcial.
+pub fn ensure(cancel: &AtomicBool, mut progress: impl FnMut(Stage, f64)) -> Result<(), String> {
     if locate_cli().is_some() && model_path().is_some() {
-        return Ok(());
+        return cancelled(cancel);
     }
     if BUSY.swap(true, Ordering::SeqCst) {
         return Err("O Whisper já está sendo baixado.".to_string());
     }
-    let res = ensure_inner(&mut progress);
+    let res = ensure_inner(cancel, &mut progress);
     BUSY.store(false, Ordering::SeqCst);
     res
 }
@@ -76,7 +85,7 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
-fn ensure_inner(progress: &mut impl FnMut(Stage, f64)) -> Result<(), String> {
+fn ensure_inner(cancel: &AtomicBool, progress: &mut impl FnMut(Stage, f64)) -> Result<(), String> {
     let bin = bin_dir().ok_or("Não foi possível encontrar a pasta LOCALAPPDATA.")?;
     let models = model_dir().ok_or("Não foi possível encontrar a pasta LOCALAPPDATA.")?;
     std::fs::create_dir_all(&bin)
@@ -85,15 +94,20 @@ fn ensure_inner(progress: &mut impl FnMut(Stage, f64)) -> Result<(), String> {
         .map_err(|e| format!("Não foi possível criar {}: {e}", models.display()))?;
 
     if locate_cli().is_none() {
+        cancelled(cancel)?;
         progress(Stage::Cli, 0.0);
         let tmp = std::env::temp_dir().join("kitmidia-whisper.zip");
-        download(CLI_URL, &tmp, |r, t| {
+        if let Err(e) = download(CLI_URL, &tmp, cancel, |r, t| {
             progress(
                 Stage::Cli,
                 if t > 0 { r as f64 / t as f64 } else { 0.0 },
             )
-        })?;
+        }) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
         let result: Result<(), String> = (|| {
+            cancelled(cancel)?;
             let file = std::fs::File::open(&tmp)
                 .map_err(|e| format!("Não foi possível abrir o Whisper baixado: {e}"))?;
             let mut archive = zip::ZipArchive::new(file)
@@ -129,14 +143,16 @@ fn ensure_inner(progress: &mut impl FnMut(Stage, f64)) -> Result<(), String> {
             Ok(())
         })();
         let _ = std::fs::remove_file(&tmp);
+        cancelled(cancel)?;
         result?;
     }
 
+    cancelled(cancel)?;
     if model_path().is_none() {
         progress(Stage::Model, 0.0);
         let dest = models.join(MODEL_FILE);
         let part = models.join("ggml-base.bin.part");
-        let result = download(MODEL_URL, &part, |r, t| {
+        let result = download(MODEL_URL, &part, cancel, |r, t| {
             progress(
                 Stage::Model,
                 if t > 0 { r as f64 / t as f64 } else { 0.0 },
@@ -154,12 +170,19 @@ fn ensure_inner(progress: &mut impl FnMut(Stage, f64)) -> Result<(), String> {
     Ok(())
 }
 
-fn download(url: &str, dest: &Path, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
+fn download(
+    url: &str,
+    dest: &Path,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<(), String> {
+    cancelled(cancel)?;
     let resp = agent()
         .get(url)
         .timeout(Duration::from_secs(1800))
         .call()
         .map_err(|e| format!("Não foi possível baixar o Whisper: {e}"))?;
+    cancelled(cancel)?;
     let total = resp
         .header("Content-Length")
         .and_then(|v| v.parse::<u64>().ok())
@@ -171,6 +194,7 @@ fn download(url: &str, dest: &Path, mut progress: impl FnMut(u64, u64)) -> Resul
     let mut received = 0u64;
     let mut last = 0u64;
     loop {
+        cancelled(cancel)?;
         let n = reader
             .read(&mut buf)
             .map_err(|e| format!("Falha ao receber o Whisper: {e}"))?;

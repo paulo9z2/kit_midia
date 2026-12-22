@@ -426,7 +426,7 @@ fn run_transcribe(
         job.label = "Baixando Whisper (primeiro uso)".to_string();
         job.progress = 0.0;
         report(&app, &job);
-        let res = whisper::ensure(|stage, frac| {
+        let res = whisper::ensure(cancel.as_ref(), |stage, frac| {
             let (base, span, label) = match stage {
                 whisper::Stage::Cli => (0.0, 0.08, "Baixando Whisper (programa)"),
                 whisper::Stage::Model => (0.08, 0.32, "Baixando Whisper (modelo)"),
@@ -435,6 +435,12 @@ fn run_transcribe(
             job.progress = base + span * frac.clamp(0.0, 1.0);
             report(&app, &job);
         });
+        if cancel.load(Ordering::SeqCst) {
+            job.status = JobStatus::Cancelled;
+            job.error = Some("Cancelado.".to_string());
+            complete(&app, &job);
+            return;
+        }
         if let Err(e) = res {
             fail(&app, job, e);
             return;
