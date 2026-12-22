@@ -37,8 +37,9 @@ A versão 0.1.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app meno
 - Presets guardados em `presets.json` na pasta de dados do app
 
 ### Bandeja e atualização
-- **Fechar a janela esconde para a bandeja**; o app só sai pelo menu **Sair**
-- Menu da bandeja: **Abrir**, **Verificar atualização**, **Sair**
+- **Fechar a janela esconde para a bandeja**; o app só sai pelo menu **Fechar o app por completo**
+- **Duplo clique** no ícone abre a janela
+- Menu da bandeja (botão direito): **Configurações** (abre a janela), **Verificar atualização** e **Fechar o app por completo**
 - **Atualização automática** pelo GitHub Releases: baixa o `KitMidia.exe`, confere o SHA-256, troca o arquivo e reinicia
 
 ### Instalador (NSIS)
