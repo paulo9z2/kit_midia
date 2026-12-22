@@ -3,9 +3,13 @@
 // Uso: node tools/publish-release.mjs
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import dns from "node:dns";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// uploads.github.com falha por IPv6 em algumas redes; usa IPv4 primeiro.
+dns.setDefaultResultOrder("ipv4first");
 
 const REPO = "paulo9z2/kit_midia";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -47,19 +51,28 @@ async function api(path, options = {}) {
 
 async function upload(url, file) {
   const data = readFileSync(file);
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "Content-Type": "application/octet-stream",
-      "User-Agent": "KitMidia",
-    },
-    body: data,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`upload ${basename(file)}: ${res.status} ${text}`);
-  return JSON.parse(text);
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/octet-stream",
+          "User-Agent": "KitMidia",
+        },
+        body: data,
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(`upload ${basename(file)}: ${res.status} ${text}`);
+      return JSON.parse(text);
+    } catch (e) {
+      lastError = e;
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
+  throw lastError;
 }
 
 const version = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8")).version;
@@ -79,27 +92,41 @@ const files = readdirSync(dist).filter(
 const existing = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`, {
   headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "KitMidia" },
 });
+
+let release;
 if (existing.ok) {
-  throw new Error(`A release ${tag} já existe. Aumente a versão antes de publicar de novo.`);
+  // Retoma uma release criada antes (por exemplo, se um upload falhou).
+  release = await existing.json();
+  console.log(`Release ${tag} já existe; completando os arquivos que faltam...`);
+} else {
+  console.log(`Publicando a release ${tag} em ${REPO}...`);
+  release = await api(`/repos/${REPO}/releases`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      tag_name: tag,
+      name: `KitMidia ${tag}`,
+      body: `KitMidia ${tag} (Tauri 2 + Rust). Instalador NSIS: KitMidia_${version}_x64-setup.exe`,
+      draft: false,
+      prerelease: false,
+    }),
+  });
 }
 
-console.log(`Publicando a release ${tag} em ${REPO}...`);
-const release = await api(`/repos/${REPO}/releases`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    tag_name: tag,
-    name: `KitMidia ${tag}`,
-    body: `KitMidia ${tag} (Tauri 2 + Rust). Instalador NSIS: KitMidia_${version}_x64-setup.exe`,
-    draft: false,
-    prerelease: false,
-  }),
-});
-
 for (const name of files) {
+  const file = join(dist, name);
+  const size = statSync(file).size;
+  const current = (release.assets ?? []).find((a) => a.name === name);
+  if (current && current.size === size) {
+    console.log(`  já enviado: ${name} (${size} bytes)`);
+    continue;
+  }
+  if (current) {
+    await api(`/repos/${REPO}/releases/assets/${current.id}`, { method: "DELETE" });
+  }
   const asset = await upload(
     `https://uploads.github.com/repos/${REPO}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`,
-    join(dist, name),
+    file,
   );
   console.log(`  enviado: ${asset.name} (${asset.size} bytes)`);
 }
