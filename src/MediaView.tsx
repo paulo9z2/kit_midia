@@ -151,7 +151,7 @@ export function MediaView({
       const stem = info.name.replace(/\.[^.]+$/, "");
       const ext = info.name.split(".").pop()?.toLowerCase() ?? "";
       let suggested = "";
-      let saveKind: "image" | "audio" | "video" = info.kind === "video" ? "video" : "audio";
+      let saveKind: "image" | "audio" | "video" | "text" = info.kind === "video" ? "video" : "audio";
       switch (action.kind) {
         case "audio":
           suggested = `${stem}.${action.target}`;
@@ -176,6 +176,10 @@ export function MediaView({
         case "frame":
           suggested = `${stem}_frame.jpg`;
           saveKind = "image";
+          break;
+        case "transcribe":
+          suggested = `${stem}.txt`;
+          saveKind = "text";
           break;
       }
       let output: string | null = null;
@@ -377,6 +381,16 @@ export function MediaView({
                 >
                   Converter em lote
                 </button>
+                {mode === "audio" && (
+                  <button
+                    className="btn secondary wide"
+                    disabled={busy}
+                    title="Gera .txt e .srt com o Whisper local (baixa o Whisper no primeiro uso)"
+                    onClick={() => void run({ kind: "transcribe" })}
+                  >
+                    Transcrever para texto
+                  </button>
+                )}
               </div>
             )}
 
@@ -407,6 +421,14 @@ export function MediaView({
                   onClick={() => void run({ kind: "mute" })}
                 >
                   Remover áudio
+                </button>
+                <button
+                  className="btn secondary wide"
+                  disabled={busy}
+                  title="Gera .txt e .srt com o Whisper local (baixa o Whisper no primeiro uso)"
+                  onClick={() => void run({ kind: "transcribe" })}
+                >
+                  Transcrever para texto
                 </button>
                 <div className="frame-row">
                   <label className="time-field">

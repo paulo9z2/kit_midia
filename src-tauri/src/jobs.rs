@@ -14,6 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::ffmpeg::{self, Action, Plan};
+use crate::whisper;
 
 /// Quantos trabalhos podem rodar ao mesmo tempo (igual ao FileConverter).
 const MAX_CONCURRENT: usize = 2;
@@ -112,13 +113,40 @@ fn put(state: &mut JobsState, job: &Job) {
     }
 }
 
+/// Próximo `.txt` livre ao lado do arquivo de entrada.
+fn unique_text_output(src: &Path) -> PathBuf {
+    let parent = src.parent().unwrap_or_else(|| Path::new("."));
+    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("arquivo");
+    let mut candidate = parent.join(format!("{stem}.txt"));
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = parent.join(format!("{stem}-{n}.txt"));
+        n += 1;
+    }
+    candidate
+}
+
 /// Valida e monta um trabalho pronto para entrar na fila.
 fn prepare(req: &MediaRequest) -> Result<(Job, PathBuf, Plan), String> {
     let ffmpeg = ffmpeg::locate("ffmpeg")
         .ok_or("FFmpeg não encontrado. Coloque ffmpeg.exe em src-tauri/bin ou no PATH.")?;
     let info = ffmpeg::probe(Path::new(&req.path))?;
     let output_override = req.output.as_deref().map(PathBuf::from);
-    let plan = ffmpeg::plan(&info, &req.action, output_override)?;
+    let plan = if matches!(&req.action, Action::Transcribe) {
+        let output = match output_override {
+            Some(p) => p,
+            None => unique_text_output(Path::new(&info.path)),
+        };
+        Plan {
+            action: "transcribe",
+            label: "Transcrevendo".to_string(),
+            args: Vec::new(),
+            output,
+            total: info.duration,
+        }
+    } else {
+        ffmpeg::plan(&info, &req.action, output_override)?
+    };
     let job = Job {
         id: next_id(),
         action: plan.action.to_string(),
@@ -244,6 +272,9 @@ fn complete(app: &AppHandle, job: &Job) {
 }
 
 fn run(app: AppHandle, mut job: Job, ffmpeg: PathBuf, plan: Plan, cancel: Arc<AtomicBool>) {
+    if plan.action == "transcribe" {
+        return run_transcribe(app, job, ffmpeg, plan, cancel);
+    }
     let mut command = Command::new(&ffmpeg);
     ffmpeg::hidden(&mut command);
     command
@@ -357,6 +388,215 @@ fn run(app: AppHandle, mut job: Job, ffmpeg: PathBuf, plan: Plan, cancel: Arc<At
             wait_error
                 .or_else(|| last_line(&stderr_text))
                 .unwrap_or_else(|| "O FFmpeg não conseguiu processar o arquivo.".to_string()),
+        );
+    }
+    complete(&app, &job);
+}
+
+/// Atualiza rótulo/progresso do trabalho na fila e avisa a interface.
+fn report(app: &AppHandle, job: &Job) {
+    {
+        let jobs = app.state::<Jobs>();
+        if let Ok(mut st) = jobs.inner.lock() {
+            if let Some(j) = st.jobs.iter_mut().find(|j| j.id == job.id) {
+                j.label = job.label.clone();
+                j.progress = job.progress;
+            }
+        };
+    }
+    let _ = app.emit("job-update", job);
+}
+
+fn fail(app: &AppHandle, mut job: Job, error: String) {
+    job.status = JobStatus::Failed;
+    job.error = Some(error);
+    complete(app, &job);
+}
+
+/// Transcrição: garante whisper-cli + modelo (baixa no 1º uso), extrai WAV
+/// 16 kHz mono com o FFmpeg, roda o whisper-cli e grava `.txt` + `.srt`.
+fn run_transcribe(
+    app: AppHandle,
+    mut job: Job,
+    ffmpeg: PathBuf,
+    plan: Plan,
+    cancel: Arc<AtomicBool>,
+) {
+    if whisper::locate_cli().is_none() || whisper::model_path().is_none() {
+        job.label = "Baixando Whisper (primeiro uso)".to_string();
+        job.progress = 0.0;
+        report(&app, &job);
+        let res = whisper::ensure(|stage, frac| {
+            let (base, span, label) = match stage {
+                whisper::Stage::Cli => (0.0, 0.08, "Baixando Whisper (programa)"),
+                whisper::Stage::Model => (0.08, 0.32, "Baixando Whisper (modelo)"),
+            };
+            job.label = label.to_string();
+            job.progress = base + span * frac.clamp(0.0, 1.0);
+            report(&app, &job);
+        });
+        if let Err(e) = res {
+            fail(&app, job, e);
+            return;
+        }
+    }
+    if cancel.load(Ordering::SeqCst) {
+        job.status = JobStatus::Cancelled;
+        job.error = Some("Cancelado.".to_string());
+        complete(&app, &job);
+        return;
+    }
+    let (Some(cli), Some(model)) = (whisper::locate_cli(), whisper::model_path()) else {
+        fail(&app, job, "O Whisper não está disponível.".to_string());
+        return;
+    };
+
+    // 1. Extrai o áudio em WAV 16 kHz mono (formato que o whisper-cli espera).
+    let tmp_wav = std::env::temp_dir().join(format!("kitmidia-whisper-{}.wav", job.id));
+    job.label = "Transcrevendo".to_string();
+    job.progress = 0.42;
+    report(&app, &job);
+    let mut extract = Command::new(&ffmpeg);
+    ffmpeg::hidden(&mut extract);
+    extract
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(&job.input)
+        .args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
+        .arg(&tmp_wav)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let out = match extract.output() {
+        Ok(o) => o,
+        Err(e) => {
+            fail(&app, job, format!("Não foi possível iniciar o FFmpeg: {e}"));
+            return;
+        }
+    };
+    if !out.status.success() || !tmp_wav.is_file() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let _ = std::fs::remove_file(&tmp_wav);
+        fail(
+            &app,
+            job,
+            last_line(&err)
+                .unwrap_or_else(|| "O FFmpeg não conseguiu extrair o áudio.".to_string()),
+        );
+        return;
+    }
+    if cancel.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_file(&tmp_wav);
+        job.status = JobStatus::Cancelled;
+        job.error = Some("Cancelado.".to_string());
+        complete(&app, &job);
+        return;
+    }
+
+    // 2. O whisper-cli grava prefixo.txt e prefixo.srt.
+    let prefix = plan.output.with_extension("");
+    let txt_path = prefix.with_extension("txt");
+    let srt_path = prefix.with_extension("srt");
+    let _ = std::fs::remove_file(&txt_path);
+    let _ = std::fs::remove_file(&srt_path);
+    let mut command = Command::new(&cli);
+    ffmpeg::hidden(&mut command);
+    command
+        .arg("-m")
+        .arg(&model)
+        .arg("-f")
+        .arg(&tmp_wav)
+        .args(["-l", "auto", "-otxt", "-osrt", "-pp"])
+        .arg("-of")
+        .arg(&prefix)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_wav);
+            fail(&app, job, format!("Não foi possível iniciar o Whisper: {e}"));
+            return;
+        }
+    };
+
+    let stderr = child.stderr.take();
+    let app2 = app.clone();
+    let id = job.id.clone();
+    let err_thread = std::thread::spawn(move || {
+        let mut last = String::new();
+        if let Some(se) = stderr {
+            for line in BufReader::new(se).lines().map_while(Result::ok) {
+                let t = line.trim();
+                if !t.is_empty() {
+                    last = t.chars().take(240).collect();
+                }
+                if let Some(pct) = whisper::parse_progress(t) {
+                    let frac = (0.45 + 0.55 * (pct.min(100) as f64 / 100.0)).min(0.99);
+                    {
+                        let jobs = app2.state::<Jobs>();
+                        if let Ok(mut st) = jobs.inner.lock() {
+                            if let Some(j) = st.jobs.iter_mut().find(|j| j.id == id) {
+                                j.progress = frac;
+                            }
+                        };
+                    }
+                    let _ = app2.emit(
+                        "job-progress",
+                        ProgressEvent {
+                            id: id.clone(),
+                            progress: frac,
+                        },
+                    );
+                }
+            }
+        }
+        last
+    });
+
+    let mut exit_ok = false;
+    let mut wait_error: Option<String> = None;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill();
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                exit_ok = status.success();
+                break;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(80)),
+            Err(e) => {
+                wait_error = Some(e.to_string());
+                break;
+            }
+        }
+    }
+    let tail_text = err_thread.join().unwrap_or_default();
+    let _ = std::fs::remove_file(&tmp_wav);
+
+    if cancel.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_file(&txt_path);
+        let _ = std::fs::remove_file(&srt_path);
+        job.status = JobStatus::Cancelled;
+        job.error = Some("Cancelado.".to_string());
+    } else if exit_ok && txt_path.is_file() {
+        job.status = JobStatus::Done;
+        job.progress = 1.0;
+        job.label = "Transcrevendo".to_string();
+        job.output = Some(txt_path.to_string_lossy().to_string());
+        job.name = txt_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string());
+        job.size = std::fs::metadata(&txt_path).map(|m| m.len()).ok();
+    } else {
+        let _ = std::fs::remove_file(&txt_path);
+        let _ = std::fs::remove_file(&srt_path);
+        job.status = JobStatus::Failed;
+        job.error = Some(
+            wait_error
+                .or_else(|| if tail_text.is_empty() { None } else { Some(tail_text) })
+                .unwrap_or_else(|| "O Whisper não conseguiu transcrever o arquivo.".to_string()),
         );
     }
     complete(&app, &job);

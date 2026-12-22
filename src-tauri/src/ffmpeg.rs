@@ -37,6 +37,7 @@ pub enum Action {
     Video { target: String },
     Cut { start: f64, end: f64 },
     Frame { time: f64 },
+    Transcribe,
 }
 
 /// Operação pronta para rodar: argumentos completos, saída e duração total.
@@ -517,6 +518,9 @@ pub fn plan(info: &MediaInfo, action: &Action, output_override: Option<PathBuf>)
                 ],
                 list(&["-c", "copy"]),
             )
+        }
+        Action::Transcribe => {
+            return Err("A transcrição é montada pelo módulo whisper.".to_string())
         }
         Action::Frame { time } => {
             require_video(info)?;

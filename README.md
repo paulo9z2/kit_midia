@@ -2,7 +2,7 @@
 
 Conversor e editor de mídia para Windows — **Tauri 2 + Rust + React**.
 
-A versão 0.2.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app menor, instalador NSIS, bandeja, fila de trabalhos e atualização automática.
+A versão 0.3.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app menor, instalador NSIS, bandeja, fila de trabalhos e atualização automática.
 
 ## Funcionalidades
 
@@ -21,6 +21,11 @@ A versão 0.2.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app meno
 - **Extrair áudio (MP3)**, **Remover áudio** e **Extrair frame** em um tempo escolhido
 - Prévia do quadro do vídeo
 - **Converter em lote**
+
+### Transcrição
+- **Transcrever para texto** em Áudio e Vídeo: gera `.txt` e `.srt` (legendas) com o `whisper-cli` (whisper.cpp), tudo local
+- O programa e o modelo multilíngue `ggml-base.bin` (~148 MB) são baixados no primeiro uso para `%LOCALAPPDATA%\KitMidia`
+- Roda na fila, com progresso e cancelar
 
 ### Cortes
 - Corte de **áudio** e **vídeo** por tempo (`mm:ss` ou `h:mm:ss`), com cópia direta (sem reencode)
@@ -53,7 +58,7 @@ A versão 0.2.0 é a reescrita do KitMidia (antes em C#/WPF) para Rust: app meno
 
 Baixe em **[Releases](https://github.com/paulo9z2/kit_midia/releases/latest)**:
 
-- `KitMidia_0.2.0_x64-setup.exe` — instalador (recomendado)
+- `KitMidia_0.3.0_x64-setup.exe` — instalador (recomendado)
 - `KitMidia.exe` — executável avulso
 - Arquivos `.sha256` para conferir a integridade
 
@@ -67,7 +72,7 @@ Baixe em **[Releases](https://github.com/paulo9z2/kit_midia/releases/latest)**:
 
 1. Rode o instalador ou o `KitMidia.exe`.
 2. Arraste um arquivo para a janela, clique em **Escolher arquivo** ou use **Abrir com** no Explorador.
-3. Escolha o formato ou a ação e confirme. Os arquivos de saída ficam na mesma pasta do original.
+3. Escolha o formato ou a ação e confirme. Na conversão individual, o diálogo **Salvar como** deixa escolher o nome e a pasta. No **lote**, os arquivos de saída ficam na mesma pasta do original.
 
 ## Desenvolvimento
 
@@ -108,6 +113,7 @@ cargo test --lib
 │   ├── src/presets.rs          # presets em presets.json
 │   ├── src/tray.rs             # ícone e menu da bandeja
 │   ├── src/update.rs           # auto-update via GitHub Releases (consulta ao abrir)
+│   ├── src/whisper.rs          # transcrição local (whisper-cli + modelo no 1º uso)
 │   ├── src/startup.rs          # iniciar com o Windows
 │   ├── windows/hooks.nsh       # ganchos do instalador NSIS
 │   ├── capabilities/           # permissões do Tauri

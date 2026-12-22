@@ -5,6 +5,7 @@ mod presets;
 mod startup;
 mod tray;
 mod update;
+mod whisper;
 
 use image_ops::{ConvertResult, ImageInfo};
 use jobs::{Jobs, MediaRequest};
@@ -68,6 +69,7 @@ async fn pick_save_path(
         "image" => dialog.add_filter("Imagens", &IMAGE_EXTS),
         "audio" => dialog.add_filter("Áudio", &AUDIO_EXTS),
         "video" => dialog.add_filter("Vídeo", &VIDEO_EXTS),
+        "text" => dialog.add_filter("Texto", &["txt"]),
         _ => dialog,
     };
     let file = dialog.set_file_name(&default_name).blocking_save_file();

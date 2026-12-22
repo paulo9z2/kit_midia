@@ -51,7 +51,8 @@ export type MediaAction =
   | { kind: "mute" }
   | { kind: "video"; target: string }
   | { kind: "cut"; start: number; end: number }
-  | { kind: "frame"; time: number };
+  | { kind: "frame"; time: number }
+  | { kind: "transcribe" };
 
 export type Preset = {
   id: string;
@@ -112,7 +113,7 @@ export const pickFiles = (kind: "image" | "audio" | "video" | "cut") =>
   invoke<string[]>("pick_files", { kind });
 
 /** Abre o diálogo "Salvar como" e devolve o caminho escolhido (ou null se cancelado). */
-export const pickSavePath = (defaultName: string, kind: "image" | "audio" | "video") =>
+export const pickSavePath = (defaultName: string, kind: "image" | "audio" | "video" | "text") =>
   invoke<string | null>("pick_save_path", { defaultName, kind });
 
 /** Entra na fila com um arquivo. `output` é o caminho de destino (opcional). */
